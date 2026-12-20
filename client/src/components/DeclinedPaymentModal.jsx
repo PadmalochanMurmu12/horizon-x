@@ -1,9 +1,10 @@
 import React from 'react';
 import { useDispatch } from 'react-redux';
 import { closePaymentModals, setReviewModalOpen } from '../store/bookingSlice';
+import { Button } from './ui/button';
 
 /**
- * DeclinedPaymentModal
+ * DeclinedPaymentModal (Watermelon UI Edition)
  * Requirement 2:
  * - Interactive Failure animation
  * - Decline Payment Title: Payment Declined!
@@ -67,7 +68,6 @@ export default function DeclinedPaymentModal({
 
         {/* ==============================================================
            1. INTERACTIVE FAILURE ANIMATION
-           Vibrating/pulsing red circular shield with animated cross
            ============================================================== */}
         <div className="relative mx-auto mb-5 w-24 h-24 flex items-center justify-center">
           {/* Outer Pulsing Wave Rings */}
@@ -115,24 +115,26 @@ export default function DeclinedPaymentModal({
            3. BUTTONS: REVIEW BOOKING & TRY AGAIN
            ============================================================== */}
         <div className="flex flex-col sm:flex-row items-center gap-3">
-          <button
+          <Button
             type="button"
+            variant="outline"
             onClick={handleReview}
-            className="w-full sm:flex-1 py-3 px-4 rounded-xl border border-slate-300 dark:border-slate-700 hover:bg-slate-100 dark:hover:bg-slate-800 text-slate-700 dark:text-slate-200 text-xs font-bold transition shadow-xs flex items-center justify-center gap-2 cursor-pointer"
+            className="w-full sm:flex-1 py-3 px-4 text-xs font-bold"
           >
             <span className="material-symbols-outlined text-[16px]">receipt_long</span>
             <span>Review Booking</span>
-          </button>
+          </Button>
 
-          <button
+          <Button
             type="button"
+            variant="default"
             onClick={handleRetry}
             disabled={isRetrying}
-            className="w-full sm:flex-1 py-3 px-4 rounded-xl bg-[#005cab] hover:bg-[#004786] text-white text-xs font-bold transition shadow-sm disabled:opacity-50 flex items-center justify-center gap-2 cursor-pointer active:scale-98"
+            className="w-full sm:flex-1 py-3 px-4 text-xs font-bold"
           >
             <span className="material-symbols-outlined text-[16px] animate-spin-reverse">refresh</span>
             <span>{isRetrying ? 'Opening Stripe...' : 'Try again'}</span>
-          </button>
+          </Button>
         </div>
 
       </div>

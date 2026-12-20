@@ -66,13 +66,20 @@ const INSURANCE_FEE = 499;
 const EXTRA_BAGGAGE_FEE = 999;
 const EXTRA_LEGROOM_FEE = 1200;
 
+const PROMO_RULES = {
+  FLYHIGH: { type: 'FLAT', value: 500, label: '-₹500.00' },
+  FLY500: { type: 'FLAT', value: 500, label: '-₹500.00' },
+  HORIZON10: { type: 'PERCENT', value: 0.1, label: '10% Off Base Fare' },
+  HORIZONFIRST: { type: 'PERCENT', value: 0.1, label: '10% Off Base Fare' }
+};
+
 function calculateTotals(state) {
   const paxCount = Math.max(1, state.passengers.length);
   // Flight ticket base fare (Taxes & Airport Surcharges hidden per specification, rolled into flight fare)
-  const singleBaseFare = Number(state.selectedFlight?.pricing?.totalFare || state.selectedFlight?.pricing?.baseFare || 4250);
+  const singleBaseFare = Math.round(Number(state.selectedFlight?.pricing?.totalFare || state.selectedFlight?.pricing?.baseFare || 4250));
   
   const totalBaseFare = singleBaseFare * paxCount;
-  const platformFee = Number(state.feeConfig?.platformFee ?? 300);
+  const platformFee = Number(state.feeConfig?.platformFee ?? 250);
 
   // Calculate seat add-ons from selected seats
   let seatAddon = 0;
@@ -89,12 +96,13 @@ function calculateTotals(state) {
   if (state.addons.insurance) extraAddons += INSURANCE_FEE;
   if (state.addons.extraBaggage) extraAddons += EXTRA_BAGGAGE_FEE;
 
-  // Calculate discount
+  // Calculate discount via unified promo rules table
+  const promoRule = PROMO_RULES[state.promo.appliedCode];
   let discount = 0;
-  if (state.promo.appliedCode === 'FLYHIGH') {
-    discount = 500;
-  } else if (state.promo.appliedCode === 'HORIZON10') {
-    discount = Math.round(totalBaseFare * 0.10);
+  if (promoRule) {
+    discount = promoRule.type === 'FLAT'
+      ? promoRule.value
+      : Math.round(totalBaseFare * promoRule.value);
   }
 
   const totalPayable = Math.max(0, totalBaseFare + platformFee + seatAddon + extraAddons - discount);
@@ -130,6 +138,72 @@ function calculateTotals(state) {
   }
 }
 
+function createFreshState() {
+  const fresh = {
+    selectedFlight: DEFAULT_FLIGHT,
+    tripType: 'ONEWAY',
+    cabinClass: 'ECONOMY',
+    origin: 'DEL',
+    destination: 'BLR',
+    departureDate: new Date().toISOString().split('T')[0],
+    returnDate: null,
+    paxCounts: { adults: 1, children: 0, infants: 0 },
+    contactInfo: {
+      email: '',
+      countryCode: '+91',
+      phone: '',
+      whatsappUpdates: true
+    },
+    passengers: [{ ...DEFAULT_PASSENGER }],
+    addons: {
+      insurance: false,
+      extraBaggage: false
+    },
+    feeConfig: {
+      platformFee: 250,
+      cancellationFee: 1500,
+      currency: 'INR'
+    },
+    promo: {
+      code: '',
+      appliedCode: null,
+      discountAmount: 0,
+      message: '',
+      isError: false
+    },
+    pricing: {
+      baseFare: 4250,
+      platformFee: 300,
+      taxes: 640,
+      seatMealAddon: 0,
+      extraAddons: 0,
+      discount: 0,
+      totalPayable: 5190
+    },
+    ui: {
+      isReviewModalOpen: false,
+      isSeatMapOpen: false,
+      seatMapActivePaxIndex: 0,
+      isSubmitting: false,
+      errorMessage: null,
+      isSuccessModalOpen: false,
+      isDeclinedModalOpen: false
+    },
+    payment: {
+      status: 'IDLE',
+      successUrl: null,
+      cancelUrl: null,
+      pnr: null,
+      sessionId: null,
+      errorMessage: null,
+      lastUpdated: null
+    },
+    bookingResult: null
+  };
+  calculateTotals(fresh);
+  return fresh;
+}
+
 function loadSavedState() {
   try {
     const raw = sessionStorage.getItem('hx_journey_details');
@@ -145,67 +219,11 @@ function loadSavedState() {
 
 const saved = loadSavedState();
 
-const initialState = {
-  selectedFlight: saved?.selectedFlight || DEFAULT_FLIGHT,
-  tripType: saved?.tripType || 'ONEWAY',
-  cabinClass: saved?.cabinClass || 'ECONOMY',
-  origin: saved?.origin || 'DEL',
-  destination: saved?.destination || 'BLR',
-  departureDate: saved?.departureDate || '2026-11-14',
-  returnDate: saved?.returnDate || null,
-  paxCounts: saved?.paxCounts || { adults: 1, children: 0, infants: 0 },
-  contactInfo: saved?.contactInfo || {
-    email: '',
-    countryCode: '+91',
-    phone: '',
-    whatsappUpdates: true
-  },
-  passengers: saved?.passengers || [DEFAULT_PASSENGER],
-  addons: saved?.addons || {
-    insurance: false,
-    extraBaggage: false
-  },
-  feeConfig: {
-    platformFee: 300,
-    cancellationFee: 1600,
-    currency: 'INR'
-  },
-  promo: {
-    code: '',
-    appliedCode: null,
-    discountAmount: 0,
-    message: '',
-    isError: false
-  },
-  pricing: {
-    baseFare: 4250,
-    platformFee: 300,
-    taxes: 640,
-    seatMealAddon: 0,
-    extraAddons: 0,
-    discount: 0,
-    totalPayable: 5190
-  },
-  ui: {
-    isReviewModalOpen: false,
-    isSeatMapOpen: false,
-    seatMapActivePaxIndex: 0,
-    isSubmitting: false,
-    errorMessage: null,
-    isSuccessModalOpen: false,
-    isDeclinedModalOpen: false
-  },
-  payment: {
-    status: 'IDLE', // 'IDLE' | 'PROCESSING' | 'SUCCESS' | 'DECLINED'
-    successUrl: null,
-    cancelUrl: null,
-    pnr: null,
-    sessionId: null,
-    errorMessage: null,
-    lastUpdated: null
-  },
-  bookingResult: null
-};
+const initialState = saved ? {
+  ...createFreshState(),
+  ...saved,
+  passengers: saved.passengers || [{ ...DEFAULT_PASSENGER }]
+} : createFreshState();
 
 // Initial calculation
 calculateTotals(initialState);
@@ -419,19 +437,15 @@ export const bookingSlice = createSlice({
         return;
       }
 
-      if (code === 'FLYHIGH') {
-        state.promo.appliedCode = 'FLYHIGH';
+      const promoRule = PROMO_RULES[code];
+      if (promoRule) {
+        state.promo.appliedCode = code;
         state.promo.isError = false;
-        state.promo.message = 'Code FLYHIGH applied successfully! (-₹500.00)';
-        calculateTotals(state);
-      } else if (code === 'HORIZON10') {
-        state.promo.appliedCode = 'HORIZON10';
-        state.promo.isError = false;
-        state.promo.message = 'Code HORIZON10 applied successfully! (10% Off Base Fare)';
+        state.promo.message = `Code ${code} applied successfully! (${promoRule.label})`;
         calculateTotals(state);
       } else {
         state.promo.isError = true;
-        state.promo.message = 'Invalid or expired promo code. Try FLYHIGH or HORIZON10.';
+        state.promo.message = 'Invalid or expired promo code. Try HORIZONFIRST, FLY500, FLYHIGH, or HORIZON10.';
       }
     },
 
@@ -513,20 +527,46 @@ export const bookingSlice = createSlice({
 
     setSuccessModalOpen: (state, action) => {
       state.ui.isSuccessModalOpen = Boolean(action.payload);
+      if (!action.payload) {
+        state.payment.status = 'IDLE';
+        state.payment.errorMessage = null;
+        state.ui.errorMessage = null;
+      }
     },
 
     setDeclinedModalOpen: (state, action) => {
       state.ui.isDeclinedModalOpen = Boolean(action.payload);
+      if (!action.payload) {
+        state.payment.status = 'IDLE';
+        state.payment.errorMessage = null;
+        state.ui.errorMessage = null;
+        state.ui.isSubmitting = false;
+      }
     },
 
     closePaymentModals: (state) => {
       state.ui.isSuccessModalOpen = false;
       state.ui.isDeclinedModalOpen = false;
+      state.ui.isSubmitting = false;
+      state.ui.errorMessage = null;
+      state.payment.status = 'IDLE';
+      state.payment.errorMessage = null;
+    },
+
+    resetPaymentState: (state) => {
+      state.payment.status = 'IDLE';
+      state.payment.errorMessage = null;
+      state.payment.lastUpdated = null;
+      state.ui.isDeclinedModalOpen = false;
+      state.ui.isSuccessModalOpen = false;
+      state.ui.isSubmitting = false;
+      state.ui.errorMessage = null;
     },
 
     resetBooking: () => {
       sessionStorage.removeItem('hx_journey_details');
-      return { ...initialState };
+      sessionStorage.removeItem('hx_stripe_pending');
+      return createFreshState();
     }
   }
 });
@@ -559,6 +599,7 @@ export const {
   setSuccessModalOpen,
   setDeclinedModalOpen,
   closePaymentModals,
+  resetPaymentState,
   resetBooking
 } = bookingSlice.actions;
 

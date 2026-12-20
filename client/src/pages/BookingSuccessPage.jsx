@@ -4,7 +4,7 @@ import { useDispatch } from 'react-redux';
 import { useTheme } from '../context/ThemeContext';
 import ThemeToggle from '../components/ThemeToggle';
 import ConfirmedBookingModal from '../components/ConfirmedBookingModal';
-import { setPaymentSuccess } from '../store/bookingSlice';
+import { setPaymentSuccess, resetBooking } from '../store/bookingSlice';
 import { USER_ENDPOINTS } from '../services/api';
 
 export default function BookingSuccessPage() {
@@ -24,6 +24,8 @@ export default function BookingSuccessPage() {
 
   useEffect(() => {
     sessionStorage.removeItem('hx_stripe_pending');
+    sessionStorage.removeItem('hx_journey_details');
+    dispatch(resetBooking());
     if (!pnr) {
       setError('No PNR specified. Please verify your reservation reference.');
       setLoading(false);
@@ -261,6 +263,7 @@ export default function BookingSuccessPage() {
 
               <Link
                 to="/flights"
+                onClick={() => dispatch(resetBooking())}
                 className="text-xs text-[#005cab] dark:text-blue-400 font-bold hover:underline"
               >
                 Search Another Flight →

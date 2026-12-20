@@ -1,3 +1,5 @@
+const jwt = require('jsonwebtoken');
+const { JWT_SECRET } = require('../config/env');
 const { sequelize, Booking, BookingPassenger, User, FlightFare, FeeConfig, CancellationReason } = require('../models');
 
 /**
@@ -125,7 +127,8 @@ async function updateFeeConfig(req, res) {
  * and restore seats to the flight inventory.
  */
 async function cancelBooking(req, res) {
-  const { pnr, reason, refundTo, cancel } = req.body;
+  const pnr = req.params?.pnr || req.body?.pnr;
+  const { reason, refundTo, cancel } = req.body;
 
   // 1. Mandatory Parameter Validations
   if (!pnr || typeof pnr !== 'string') {
@@ -136,6 +139,24 @@ async function cancelBooking(req, res) {
   }
 
   const formattedPnr = pnr.trim().toUpperCase();
+
+  // If token is in Authorization header and req.user not set yet, decode it
+  if (!req.user && req.headers?.authorization?.startsWith('Bearer ')) {
+    try {
+      const token = req.headers.authorization.split(' ')[1];
+      req.user = jwt.verify(token, JWT_SECRET);
+    } catch {
+      return res.status(401).json({ success: false, error: 'Your session has expired or is invalid. Please sign in again.' });
+    }
+  }
+
+  // If route is /api/bookings/:pnr/cancel or called via bookings API, require authentication
+  if (!req.user && (req.baseUrl === '/api/bookings' || req.originalUrl?.includes('/bookings/'))) {
+    return res.status(401).json({
+      success: false,
+      error: 'Authentication required. Please sign in to cancel a booking.'
+    });
+  }
 
   if (!reason || typeof reason !== 'string') {
     return res.status(400).json({
@@ -189,6 +210,17 @@ async function cancelBooking(req, res) {
     });
   }
 
+  // IDOR Protection: Scoped to authenticated user
+  if (req.user && booking.userId) {
+    const currentUserId = req.user.userId || req.user.id;
+    if (booking.userId !== currentUserId) {
+      return res.status(403).json({
+        success: false,
+        error: 'Access denied: You do not have permission to cancel this reservation.'
+      });
+    }
+  }
+
   // Guard against completed flights
   if (booking.status === 'COMPLETED') {
     return res.status(400).json({
@@ -200,17 +232,19 @@ async function cancelBooking(req, res) {
   // Guard against bookings with completed web check-in
   const isCheckedIn = Boolean(booking.isCheckedIn || (booking.passengers && booking.passengers.some(p => p.isCheckedIn)));
   if (isCheckedIn) {
-    return res.status(400).json({
+    const conflictStatusCode = (req.user || req.baseUrl === '/api/bookings' || req.originalUrl?.includes('/bookings/')) ? 409 : 400;
+    return res.status(conflictStatusCode).json({
       success: false,
-      error: `Cancellation denied: Web check-in has already been completed for PNR ${formattedPnr}. Passengers who have completed check-in and received boarding clearance cannot cancel their flight online. Please contact airport ground staff.`
+      error: `Cancellation denied: Web check-in has already been completed for PNR ${formattedPnr}. Please cancel your web check-in before cancelling this booking.`
     });
   }
 
   // Idempotency: Prevent re-cancellation
   if (booking.status === 'CANCELLED') {
-    return res.status(400).json({
+    const conflictStatusCode = (req.user || req.baseUrl === '/api/bookings' || req.originalUrl?.includes('/bookings/')) ? 409 : 400;
+    return res.status(conflictStatusCode).json({
       success: false,
-      error: `Reservation already cancelled: PNR ${formattedPnr} was decommissioned on ${booking.cancelledAt}. Payment status: ${booking.paymentStatus}.`,
+      error: `Reservation already cancelled: PNR ${formattedPnr} has already been cancelled.`,
       data: {
         pnr: booking.pnr,
         status: booking.status,
@@ -218,7 +252,7 @@ async function cancelBooking(req, res) {
         refundBreakup: {
           actualAmountPaid: Number(booking.totalAmount),
           cancellationFee: Number(booking.cancellationFee),
-          platformFee: Number(booking.platformFee),
+          platformFee: Number(booking.platformFee || 0),
           refundAmount: Number(booking.refundAmount),
           refundDestination: booking.refundDestination,
           cancelledAt: booking.cancelledAt
@@ -245,14 +279,15 @@ async function cancelBooking(req, res) {
   }
 
   // 4. Calculate Refund Amount Breakup from Dynamic Admin Fee Config
+  // Formula: Total amount charged during booking - cancellation fee (capped from the admin), floored at 0
   const feeConfig = await FeeConfig.findOne({ where: { configKey: 'GLOBAL_FLIGHT_FEES' } });
   const cancellationFee = Number(feeConfig ? feeConfig.cancellationFee : 1500.00);
   const platformFee = Number(feeConfig ? feeConfig.platformFee : 250.00);
 
   const actualAmountPaid = Number(booking.totalAmount);
-  const totalDeductions = cancellationFee + platformFee;
-  const netRefund = actualAmountPaid - totalDeductions;
-  const refundAmount = netRefund > 0 ? Math.round(netRefund * 100) / 100 : 0.00;
+  const netRefund = actualAmountPaid - cancellationFee;
+  const refundAmount = Math.max(0, Math.round(netRefund * 100) / 100);
+  const totalDeductions = cancellationFee;
 
   // 5. If cancel !== true, Return Cancellation Quote Preview
   if (cancel !== true) {
@@ -276,7 +311,7 @@ async function cancelBooking(req, res) {
             : 'Original Payment Source (3-5 business days)'
         },
         userType: booking.userId ? 'REGISTERED_PASSENGER' : 'GUEST_PASSENGER',
-        passengersToCancel: booking.passengers.length
+        passengersToCancel: booking.passengers?.length || 1
       }
     });
   }
@@ -307,27 +342,29 @@ async function cancelBooking(req, res) {
     booking.status = 'CANCELLED';
     booking.cancellationReason = selectedReasonText;
     booking.cancellationFee = cancellationFee;
-    booking.platformFee = platformFee;
+    booking.platformFee = 0;
     booking.refundAmount = refundAmount;
     booking.cancelledAt = new Date();
     await booking.save({ transaction: t });
 
     // 7. Restore Seat Inventory to Flight Fare
     const legs = Array.isArray(booking.journeyDetails) ? booking.journeyDetails : [];
-    const passengerCount = booking.passengers.length;
+    const passengerCount = booking.passengers?.length || 1;
 
     for (const leg of legs) {
-      const fare = await FlightFare.findOne({
-        where: {
-          flightId: leg.flightId,
-          cabinClass: booking.cabinClass
-        },
-        transaction: t
-      });
+      if (leg.flightId) {
+        const fare = await FlightFare.findOne({
+          where: {
+            flightId: leg.flightId,
+            cabinClass: booking.cabinClass
+          },
+          transaction: t
+        });
 
-      if (fare) {
-        fare.seatsAvailable = fare.seatsAvailable + passengerCount;
-        await fare.save({ transaction: t });
+        if (fare) {
+          fare.seatsAvailable = fare.seatsAvailable + passengerCount;
+          await fare.save({ transaction: t });
+        }
       }
     }
 
@@ -336,7 +373,9 @@ async function cancelBooking(req, res) {
     // 8. Return Confirmation Response
     const responsePayload = {
       success: true,
-      message: `Flight reservation for PNR ${booking.pnr} has been officially cancelled. Seat allocations released to flight manifest.`,
+      message: normalizedRefundTo === 'WALLET'
+        ? `Booking cancelled successfully. Refund of ₹${refundAmount.toLocaleString('en-IN')} credited to your Horizon-X Wallet.`
+        : `Booking cancelled successfully. Refund of ₹${refundAmount.toLocaleString('en-IN')} will be credited to your original payment source within 5-7 business days.`,
       data: {
         pnr: booking.pnr,
         status: booking.status,
@@ -361,6 +400,7 @@ async function cancelBooking(req, res) {
     // If refunded to Wallet, include the updated wallet balance as requested
     if (normalizedRefundTo === 'WALLET') {
       responsePayload.data.updatedWalletBalance = updatedWalletBalance;
+      responsePayload.data.walletBalance = updatedWalletBalance;
       responsePayload.data.walletCurrency = booking.currency;
     }
 

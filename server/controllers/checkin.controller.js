@@ -1,5 +1,10 @@
 const { Booking, BookingPassenger } = require('../models');
-const { generateBoardingPass, generateIataBcbp, getJourneyClassification } = require('../utils/document.generator');
+const {
+  generateBoardingPass,
+  generateIataBcbp,
+  getJourneyClassification,
+  resolveDepartureLogistics
+} = require('../utils/document.generator');
 
 /**
  * POST /api/checkin/web-checkin
@@ -110,16 +115,23 @@ async function completeWebCheckin(req, res) {
       }
     }
 
-    // 6. Complete Check-in & Assign Flight Departure Attributes
+    // 6. Complete Check-in & Assign Unified Flight Departure Attributes
     const journey = Array.isArray(booking.journeyDetails) ? booking.journeyDetails : [];
     const firstLeg = journey[0] || {};
     const checkInTimestamp = new Date();
 
-    const terminal = firstLeg.origin === 'DEL' ? 'T3' : firstLeg.origin === 'BOM' ? 'T2' : 'T1';
-    const gateCode = `Gate ${10 + (Math.abs(booking.pnr.charCodeAt(0)) % 15)}${String.fromCharCode(65 + (Math.abs(booking.pnr.charCodeAt(1)) % 4))}`;
-    const boardingGroup = booking.cabinClass === 'BUSINESS' || booking.cabinClass === 'FIRST' ? 'Zone 1' : 'Zone 2';
+    const { terminal, gate: gateCode, boardingGroup } = resolveDepartureLogistics(
+      firstLeg,
+      booking.pnr,
+      booking.cabinClass
+    );
 
-    // Update matching passenger(s)
+    // Update matching passenger(s) with identical terminal/gate/boarding metadata
+    let matchingPassengerIndex = passengers.findIndex(
+      (p) => p.lastName && p.lastName.trim().toLowerCase() === formattedLastName
+    );
+    if (matchingPassengerIndex < 0) matchingPassengerIndex = 0;
+
     for (const p of passengers) {
       if (p.lastName && p.lastName.trim().toLowerCase() === formattedLastName) {
         p.isCheckedIn = true;
@@ -136,28 +148,32 @@ async function completeWebCheckin(req, res) {
     booking.checkInTime = checkInTimestamp;
     await booking.save();
 
-    // 7. Generate Boarding Pass Payload
-    const boardingPass = generateBoardingPass(booking, 'json');
+    // 7. Generate Authoritative Boarding Pass Payload (single source of truth for check-in & boarding pass)
+    const boardingPass = generateBoardingPass(booking, 'json', matchingPassengerIndex);
 
     return res.status(200).json({
       success: true,
       message: 'Web check-in completed successfully! Boarding pass issued and cleared for departure.',
       data: {
         pnr: booking.pnr,
-        passengerName: `${matchingPassenger.firstName} ${matchingPassenger.lastName}`,
+        passengerName: `${matchingPassenger.firstName} ${matchingPassenger.lastName}`.trim(),
         isCheckedIn: true,
         checkInTime: checkInTimestamp,
-        flightNumber: firstLeg.flightNumber || 'HX-1001',
-        origin: firstLeg.origin,
-        destination: firstLeg.destination,
-        seatNumber: matchingPassenger.seatNumber || '12A',
-        terminal,
-        gate: gateCode,
-        boardingGroup,
+        flightNumber: boardingPass.flightNumber,
+        origin: boardingPass.origin,
+        originCity: boardingPass.originCity,
+        originTerminal: boardingPass.originTerminal,
+        destination: boardingPass.destination,
+        destinationCity: boardingPass.destinationCity,
+        destinationTerminal: boardingPass.destinationTerminal,
+        seatNumber: boardingPass.seatNumber,
+        terminal: boardingPass.terminal,
+        gate: boardingPass.gate,
+        boardingGroup: boardingPass.boardingGroup,
         boardingTime: boardingPass.boardingTime,
         departureTime: boardingPass.departureTime,
-        ticketNumber: matchingPassenger.ticketNumber,
-        barcodeString: matchingPassenger.barcode,
+        ticketNumber: boardingPass.ticketNumber,
+        barcodeString: boardingPass.barcodeString,
         actions: {
           viewBoardingPassUrl: `/api/bookings/${booking.pnr}/boarding-pass`,
           viewTicketUrl: `/api/bookings/${booking.pnr}/ticket`

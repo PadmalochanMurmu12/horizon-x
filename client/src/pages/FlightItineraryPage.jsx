@@ -1,11 +1,58 @@
 import React, { useState, useEffect, useMemo, useRef } from 'react';
 import { useNavigate, useSearchParams, Link } from 'react-router-dom';
 import { useDispatch } from 'react-redux';
+import {
+  PlaneTakeoff,
+  Plane,
+  Wallet,
+  LogOut,
+  UserCircle,
+  Ticket,
+  Pencil,
+  ChevronDown,
+  ChevronLeft,
+  ChevronRight,
+  ArrowRight,
+  ArrowLeftRight,
+  Calendar,
+  Tag,
+  Luggage,
+  Utensils,
+  Wifi,
+  Usb,
+  Sparkles,
+  Clock,
+  CheckCircle2,
+  Search,
+  AlertCircle,
+  X,
+  PlusCircle,
+  Sun,
+  Sunset,
+  Moon,
+  Sunrise,
+  ShieldCheck,
+  Zap,
+  ThumbsUp,
+  BadgePercent,
+  Users
+} from 'lucide-react';
 import { setJourneyDetails } from '../store/bookingSlice';
-import { useTheme } from '../context/ThemeContext';
 import ThemeToggle from '../components/ThemeToggle';
 import AirlineLogo from '../components/AirlineLogo';
 import { USER_ENDPOINTS } from '../services/api';
+import {
+  Card,
+  Button,
+  Badge,
+  Input,
+  Dialog,
+  DialogContent,
+  DialogHeader,
+  DialogTitle,
+  DialogDescription,
+  DialogClose
+} from '../components/ui';
 
 const DEFAULT_AIRPORTS = {
   DEL: { code: 'DEL', city: 'Delhi', airport: 'Indira Gandhi Int\'l Airport, India', terminal: 'T3' },
@@ -23,6 +70,14 @@ const DEFAULT_AIRPORTS = {
   LKO: { code: 'LKO', city: 'Lucknow', airport: 'Chaudhary Charan Singh Int\'l, India', terminal: 'T3' },
   GAU: { code: 'GAU', city: 'Guwahati', airport: 'Lokpriya Gopinath Bordoloi Int\'l, India', terminal: 'T1' }
 };
+
+const SPECIAL_FARES = [
+  { id: 'REGULAR', label: 'Regular', note: 'Regular fares' },
+  { id: 'STUDENT', label: 'Student', note: 'Extra baggage' },
+  { id: 'ARMED_FORCES', label: 'Armed Forces', note: 'Up to ₹600 off' },
+  { id: 'SENIOR_CITIZEN', label: 'Senior Citizen', note: 'Up to ₹600 off' },
+  { id: 'DOCTORS_NURSES', label: 'Doctors & Nurses', note: 'Medical savings' }
+];
 
 // Fallback high-fidelity sample flights matching the prototype specification
 const MOCK_FALLBACK_FLIGHTS = [
@@ -244,11 +299,70 @@ const getFutureDateStr = (daysAhead = 3) => {
   return `${y}-${m}-${day}`;
 };
 
+/**
+ * Generates a deterministic composite key for flight deduplication (Bug 3 Fix & TC-SRCH).
+ * Composite Key: operatingCarrier + operatingFlightNumber + segment sequence + origin + destination + departureTime + arrivalTime + departureTerminal + arrivalTerminal + cabinClass + price
+ */
+export const getFlightCompositeKey = (flight) => {
+  if (!flight) return '';
+  const segments = Array.isArray(flight.segments) && flight.segments.length > 0 ? flight.segments : null;
+
+  let segmentsPart = '';
+  if (segments) {
+    segmentsPart = segments.map((seg, idx) => {
+      const carrier = (seg.airline?.code || seg.airlineCode || seg.operatingCarrier || '').trim().toUpperCase();
+      const flightNo = (seg.flightNumber || seg.operatingFlightNumber || flight.flightNumber || '').trim().toUpperCase();
+      const origin = (seg.origin || seg.originAirportCode || '').trim().toUpperCase();
+      const dest = (seg.destination || seg.destinationAirportCode || '').trim().toUpperCase();
+      const depTime = seg.departureTime ? new Date(seg.departureTime).toISOString() : '';
+      const arrTime = seg.arrivalTime ? new Date(seg.arrivalTime).toISOString() : '';
+      const depTerminal = (seg.originTerminal || seg.departureTerminal || '').trim().toUpperCase();
+      const arrTerminal = (seg.destinationTerminal || seg.arrivalTerminal || '').trim().toUpperCase();
+      const cabin = (seg.cabinClass || flight.cabinClass || 'ECONOMY').trim().toUpperCase();
+      return `seq:${idx}_car:${carrier}_fn:${flightNo}_route:${origin}->${dest}_dep:${depTime}_arr:${arrTime}_term:${depTerminal}->${arrTerminal}_cab:${cabin}`;
+    }).join('|');
+  } else {
+    const carrier = (flight.airlineCode || flight.airline?.code || flight.operatingCarrier || '').trim().toUpperCase();
+    const flightNo = (flight.flightNumber || flight.operatingFlightNumber || '').trim().toUpperCase();
+    const origin = (flight.origin || flight.originAirportCode || '').trim().toUpperCase();
+    const dest = (flight.destination || flight.destinationAirportCode || '').trim().toUpperCase();
+    const depTime = flight.departureTime ? new Date(flight.departureTime).toISOString() : '';
+    const arrTime = flight.arrivalTime ? new Date(flight.arrivalTime).toISOString() : '';
+    const depTerminal = (flight.departureTerminal || flight.originTerminal || '').trim().toUpperCase();
+    const arrTerminal = (flight.arrivalTerminal || flight.destinationTerminal || '').trim().toUpperCase();
+    const cabin = (flight.cabinClass || 'ECONOMY').trim().toUpperCase();
+    segmentsPart = `car:${carrier}_fn:${flightNo}_route:${origin}->${dest}_dep:${depTime}_arr:${arrTime}_term:${depTerminal}->${arrTerminal}_cab:${cabin}`;
+  }
+
+  const effectiveCabin = (flight.cabinClass || flight.segments?.[0]?.cabinClass || 'ECONOMY').trim().toUpperCase();
+  const effectivePrice = Math.round(Number(flight.pricing?.totalFare ?? flight.price ?? flight.totalFare ?? 0));
+
+  return `${segmentsPart}#fare:${effectiveCabin}_price:${effectivePrice}`;
+};
+
+/**
+ * Deduplicates flight results deterministically using the composite key.
+ */
+export const deduplicateFlightResults = (flights) => {
+  if (!Array.isArray(flights)) return [];
+  const seenKeys = new Set();
+  const uniqueFlights = [];
+
+  for (const flight of flights) {
+    const key = getFlightCompositeKey(flight);
+    if (!seenKeys.has(key)) {
+      seenKeys.add(key);
+      uniqueFlights.push(flight);
+    }
+  }
+
+  return uniqueFlights;
+};
+
 export default function FlightItineraryPage() {
   const navigate = useNavigate();
   const dispatch = useDispatch();
   const [searchParams, setSearchParams] = useSearchParams();
-  const { isDark, toggleTheme } = useTheme();
 
   // User auth state (Cleartrip OTP passwordless model)
   const [user, setUser] = useState(() => {
@@ -262,12 +376,74 @@ export default function FlightItineraryPage() {
     }
   });
 
+  const [walletBalance, setWalletBalance] = useState(() => {
+    const raw = localStorage.getItem('hx_user_profile') || sessionStorage.getItem('hx_user_profile');
+    if (!raw) return null;
+    try {
+      const parsed = JSON.parse(raw);
+      return typeof parsed.walletBalance === 'number' ? parsed.walletBalance : null;
+    } catch {
+      return null;
+    }
+  });
+
+  // Fetch Global Wallet Balance if user is authenticated
+  useEffect(() => {
+    const fetchWallet = async () => {
+      try {
+        const token = localStorage.getItem('hx_user_token') || sessionStorage.getItem('hx_user_token');
+        if (!token) {
+          setWalletBalance(null);
+          return;
+        }
+        const authHeader = token.startsWith('Bearer ') ? token : `Bearer ${token}`;
+        const res = await fetch(USER_ENDPOINTS.USER_WALLET, {
+          headers: { 'Authorization': authHeader }
+        });
+        if (res.status === 401 || res.status === 404) {
+          localStorage.removeItem('hx_user_token');
+          localStorage.removeItem('hx_user_profile');
+          sessionStorage.removeItem('hx_user_token');
+          sessionStorage.removeItem('hx_user_profile');
+          setUser(null);
+          setWalletBalance(null);
+          return;
+        }
+        if (res.ok) {
+          const json = await res.json();
+          if (json.success && json.data) {
+            const bal = Number(json.data.walletBalance || 0);
+            setWalletBalance(bal);
+            try {
+              const raw = localStorage.getItem('hx_user_profile') || sessionStorage.getItem('hx_user_profile');
+              if (raw) {
+                const parsed = JSON.parse(raw);
+                parsed.walletBalance = bal;
+                localStorage.setItem('hx_user_profile', JSON.stringify(parsed));
+                sessionStorage.setItem('hx_user_profile', JSON.stringify(parsed));
+              }
+            } catch (_) {}
+          }
+        }
+      } catch (err) {
+        console.error('Failed to load wallet on Flights:', err);
+      }
+    };
+
+    if (user) {
+      fetchWallet();
+    } else {
+      setWalletBalance(null);
+    }
+  }, [user]);
+
   const handleSignOut = () => {
     localStorage.removeItem('hx_user_token');
     localStorage.removeItem('hx_user_profile');
     sessionStorage.removeItem('hx_user_token');
     sessionStorage.removeItem('hx_user_profile');
     setUser(null);
+    setWalletBalance(null);
   };
 
   const handleSelectFlight = (flight) => {
@@ -276,6 +452,7 @@ export default function FlightItineraryPage() {
       flight,
       tripType,
       cabinClass,
+      specialFare,
       origin,
       destination,
       departureDate,
@@ -290,6 +467,67 @@ export default function FlightItineraryPage() {
       console.warn('Session storage write error:', e);
     }
     navigate('/checkout');
+  };
+
+  const handleSelectRoundTripLegs = (outboundFlight, returnFlight) => {
+    if (!outboundFlight || !returnFlight) return;
+
+    const outboundSegments = Array.isArray(outboundFlight.segments) ? outboundFlight.segments : [];
+    const returnSegments = Array.isArray(returnFlight.segments) ? returnFlight.segments : [];
+    const combinedSegments = [...outboundSegments, ...returnSegments];
+
+    const outTotal = Math.round(Number(outboundFlight.pricing?.totalFare || 0));
+    const retTotal = Math.round(Number(returnFlight.pricing?.totalFare || 0));
+    const outBase = Math.round(Number(outboundFlight.pricing?.baseFare || outTotal));
+    const retBase = Math.round(Number(returnFlight.pricing?.baseFare || retTotal));
+    const outTax = Math.round(Number(outboundFlight.pricing?.tax || Math.max(0, outTotal - outBase)));
+    const retTax = Math.round(Number(returnFlight.pricing?.tax || Math.max(0, retTotal - retBase)));
+
+    const combinedFlight = {
+      id: `${outboundFlight.id}__${returnFlight.id}`,
+      flightNumber: `${outboundFlight.flightNumber} / ${returnFlight.flightNumber}`,
+      isDirect: Boolean(outboundFlight.isDirect && returnFlight.isDirect),
+      totalDuration: Number(outboundFlight.totalDuration || 0) + Number(returnFlight.totalDuration || 0),
+      durationFormatted: `${formatDuration(Number(outboundFlight.totalDuration || 0))} + ${formatDuration(Number(returnFlight.totalDuration || 0))}`,
+      departureTime: outboundFlight.departureTime,
+      arrivalTime: returnFlight.arrivalTime,
+      layovers: [...(outboundFlight.layovers || []), ...(returnFlight.layovers || [])],
+      layoverText: `Round Trip • ${outboundFlight.isDirect ? 'Non-Stop' : `${outboundFlight.layovers?.length || 1} Stop`} departure / ${returnFlight.isDirect ? 'Non-Stop' : `${returnFlight.layovers?.length || 1} Stop`} return`,
+      refundableType: outboundFlight.refundableType || 'Partially Refundable',
+      ecoBadge: outboundFlight.ecoBadge || 'Eco-saver • Carbon Offset Included',
+      segments: combinedSegments,
+      outboundFlight,
+      returnFlight,
+      pricing: {
+        baseFare: outBase + retBase,
+        tax: outTax + retTax,
+        totalFare: outTotal + retTotal,
+        currency: 'INR'
+      },
+      features: {
+        meal: Boolean(outboundFlight.features?.meal || returnFlight.features?.meal),
+        baggage: Boolean(outboundFlight.features?.baggage && returnFlight.features?.baggage),
+        usb: Boolean(outboundFlight.features?.usb || returnFlight.features?.usb),
+        wifi: Boolean(outboundFlight.features?.wifi || returnFlight.features?.wifi)
+      }
+    };
+
+    handleSelectFlight(combinedFlight);
+  };
+
+  const handleCardSelectClick = (flight) => {
+    if (tripType === 'ROUND_TRIP') {
+      if (activeLegIndex === 0) {
+        setSelectedOutboundFlight(flight);
+        setActiveLegIndex(1);
+        setCurrentPage(1);
+        window.scrollTo({ top: 180, behavior: 'smooth' });
+      } else {
+        setSelectedReturnFlight(flight);
+      }
+      return;
+    }
+    handleSelectFlight(flight);
   };
 
   const todayStr = getTodayStr();
@@ -324,6 +562,8 @@ export default function FlightItineraryPage() {
     return getFutureDateStr(6);
   });
   const [cabinClass, setCabinClass] = useState(() => searchParams.get('cabinClass') || 'ECONOMY');
+  const [specialFare, setSpecialFare] = useState(() => searchParams.get('specialFare') || 'REGULAR');
+  const [isSearchExpanded, setIsSearchExpanded] = useState(false);
   const [paxCounts, setPaxCounts] = useState(() => ({
     adults: Number(searchParams.get('adults')) || 1,
     children: Number(searchParams.get('children')) || 0,
@@ -345,25 +585,25 @@ export default function FlightItineraryPage() {
   };
 
   // Helper to sync query params without reloading
-  const updateQueryParams = (newDep, newRet, newTrip = tripType) => {
+  const updateQueryParams = (newDep, newRet, newTrip = tripType, newFare = specialFare) => {
     const params = new URLSearchParams(searchParams);
     params.set('tripType', newTrip);
     params.set('origin', origin);
     params.set('destination', destination);
+    params.set('cabinClass', cabinClass);
     if (newDep) params.set('departureDate', newDep);
     if (newTrip === 'ROUND_TRIP' && newRet) {
       params.set('returnDate', newRet);
     } else {
       params.delete('returnDate');
     }
+    if (newFare && newFare !== 'REGULAR') {
+      params.set('specialFare', newFare);
+    } else {
+      params.delete('specialFare');
+    }
     setSearchParams(params, { replace: true });
   };
-
-  // Multi-City Sectors
-  const [multiCitySectors, setMultiCitySectors] = useState([
-    { origin: 'DEL', destination: 'BOM', travelDate: departureDate },
-    { origin: 'BOM', destination: 'BLR', travelDate: departureDate }
-  ]);
 
   // Airport Directory
   const [airportDirectory, setAirportDirectory] = useState(DEFAULT_AIRPORTS);
@@ -374,6 +614,10 @@ export default function FlightItineraryPage() {
 
   // Flight Data State
   const [rawFlights, setRawFlights] = useState([]);
+  const [legItineraries, setLegItineraries] = useState([]);
+  const [activeLegIndex, setActiveLegIndex] = useState(0); // 0 = Outbound, 1 = Return (Round Trip)
+  const [selectedOutboundFlight, setSelectedOutboundFlight] = useState(null);
+  const [selectedReturnFlight, setSelectedReturnFlight] = useState(null);
   const [loading, setLoading] = useState(true);
   const [errorMsg, setErrorMsg] = useState('');
 
@@ -436,14 +680,121 @@ export default function FlightItineraryPage() {
     return () => document.removeEventListener('mousedown', handleClickOutside);
   }, []);
 
+  // Helper to normalize a single leg's itineraries from the backend
+  const normalizeLegItineraries = (backendItineraries = []) => {
+    if (!Array.isArray(backendItineraries) || backendItineraries.length === 0) {
+      return [];
+    }
+
+    const normalized = backendItineraries.map((flight, idx) => {
+      const firstSeg = flight.segments?.[0] || {};
+      const lastSeg = flight.segments?.[flight.segments.length - 1] || {};
+      const isDirect = flight.isDirect ?? (flight.segments?.length === 1);
+
+      const durMins = flight.totalDuration || 150;
+      const hours = Math.floor(durMins / 60);
+      const mins = durMins % 60;
+      const durationFormatted = `${hours}h ${mins}m`;
+
+      const layovers = flight.layovers || [];
+      const layoverText = isDirect
+        ? 'Non-Stop'
+        : `${layovers.length} Stop${layovers.length > 1 ? 's' : ''} • ${layovers[0]?.airport || 'Transit'} (${Math.floor((layovers[0]?.duration || 80)/60)}h ${(layovers[0]?.duration || 80)%60}m)`;
+
+      let totalFare = Number(flight.pricing?.totalFare || 0);
+      if (!totalFare || totalFare < 500) {
+        totalFare = Math.round(4000 + idx * 450);
+      }
+      const baseFare = Number(flight.pricing?.baseFare) || Math.round(totalFare * 0.85);
+      const tax = Number(flight.pricing?.tax) || (totalFare - baseFare);
+
+      const cleanFlightNo = (firstSeg?.flightNumber || flight.flightNumber || `HX-${idx + 101}`).split('_')[0];
+
+      return {
+        id: flight.id || `HX-${idx + 101}`,
+        flightNumber: cleanFlightNo,
+        isDirect,
+        totalDuration: durMins,
+        durationFormatted,
+        departureTime: flight.departureTime || firstSeg.departureTime,
+        arrivalTime: flight.arrivalTime || lastSeg.arrivalTime,
+        layovers,
+        layoverText,
+        isRecommended: false,
+        isCheapest: false,
+        refundableType: (flight.cabinClass || cabinClass) === 'BUSINESS' || (flight.cabinClass || cabinClass) === 'FIRST' ? '100% Refundable' : 'Partially Refundable',
+        ecoBadge: 'Eco-saver • Carbon Offset Included',
+        segments: (flight.segments || []).map((seg, sIdx) => {
+          const segCarrier = String(seg.airline?.code || '6E').toUpperCase();
+          const segOrigin = String(seg.origin || '').toUpperCase();
+          const segDest = String(seg.destination || '').toUpperCase();
+          const defaultTerm = (code) => {
+            if (code === 'DEL') return ['6E', 'SG'].includes(segCarrier) ? 'Terminal 1' : ['QP', 'G8'].includes(segCarrier) ? 'Terminal 2' : 'Terminal 3';
+            if (code === 'BLR' || code === 'BOM') return ['6E', 'QP', 'SG', '9I', 'S5', 'G8'].includes(segCarrier) ? 'Terminal 1' : 'Terminal 2';
+            return 'Terminal 1';
+          };
+          return {
+            flightId: seg.flightId || `SEG-${sIdx}`,
+            flightNumber: (seg.flightNumber || `HX-${200 + sIdx}`).split('_')[0],
+            airline: {
+              code: seg.airline?.code || 'IX',
+              name: seg.airline?.name || 'Horizon-X Fleet'
+            },
+            aircraft: seg.aircraft || (seg.airline?.code === '6E' ? 'Airbus A320neo' : 'Boeing 737 MAX 8'),
+            origin: seg.origin,
+            destination: seg.destination,
+            departureTime: seg.departureTime,
+            arrivalTime: seg.arrivalTime,
+            originTerminal: seg.originTerminal || seg.departureTerminal || defaultTerm(segOrigin),
+            destinationTerminal: seg.destinationTerminal || seg.arrivalTerminal || defaultTerm(segDest),
+            originGate: seg.originGate || `Gate ${10 + sIdx}A`,
+            destinationBelt: seg.destinationBelt || `Belt 0${sIdx + 2}`,
+            cabinClass: seg.cabinClass || cabinClass,
+            baggage: seg.baggage || '15 KG'
+          };
+        }),
+        pricing: {
+          baseFare,
+          tax,
+          totalFare,
+          currency: 'INR'
+        },
+        features: {
+          meal: idx % 2 === 0,
+          baggage: true,
+          usb: true,
+          wifi: idx === 0 || idx === 2
+        }
+      };
+    });
+
+    return deduplicateFlightResults(normalized);
+  };
+
+  // Keep rawFlights & price bounds synced with the active leg (Outbound vs Return)
+  useEffect(() => {
+    if (legItineraries.length === 0) return;
+    const safeIdx = Math.min(activeLegIndex, legItineraries.length - 1);
+    const activeList = legItineraries[safeIdx] || [];
+    setRawFlights(activeList);
+    if (activeList.length > 0) {
+      const prices = activeList.map(f => f.pricing.totalFare);
+      const minP = Math.min(...prices);
+      const maxP = Math.max(...prices);
+      setPriceBounds({ min: Math.max(1000, Math.floor(minP * 0.8)), max: Math.ceil(maxP * 1.2) });
+      setMaxPriceFilter(Math.ceil(maxP * 1.1));
+    }
+  }, [activeLegIndex, legItineraries]);
+
   // Fetch Itineraries from Backend API
-  const fetchItineraries = async (targetDate = departureDate) => {
+  const fetchItineraries = async (targetDate = departureDate, targetReturnDate = returnDate) => {
     const today = getTodayStr();
     const maxDate = getMaxDateStr();
 
     if (targetDate < today) {
       setErrorMsg(`Sector departure date cannot be in the past (${targetDate}). Flight bookings are only permitted for current day (${today}) and future dates up to 90 days.`);
       setRawFlights([]);
+      setLegItineraries([]);
       setLoading(false);
       return;
     }
@@ -451,32 +802,35 @@ export default function FlightItineraryPage() {
     if (targetDate > maxDate) {
       setErrorMsg(`Sector departure date exceeds the 90-day booking limit. Flight schedules can only be reserved up to ${maxDate}.`);
       setRawFlights([]);
+      setLegItineraries([]);
       setLoading(false);
       return;
     }
 
-    if (tripType === 'ROUND_TRIP' && returnDate && returnDate < targetDate) {
+    if (tripType === 'ROUND_TRIP' && targetReturnDate && targetReturnDate < targetDate) {
       setErrorMsg("Return date cannot depart earlier than departure date.");
       setRawFlights([]);
+      setLegItineraries([]);
       setLoading(false);
       return;
     }
 
     setLoading(true);
     setErrorMsg('');
+    setActiveLegIndex(0);
+    setSelectedOutboundFlight(null);
+    setSelectedReturnFlight(null);
 
     try {
       let legs = [];
       if (tripType === 'ONEWAY') {
         legs = [{ origin, destination, travelDate: targetDate }];
       } else if (tripType === 'ROUND_TRIP') {
-        const ret = returnDate && returnDate >= targetDate ? returnDate : targetDate;
+        const ret = targetReturnDate && targetReturnDate >= targetDate ? targetReturnDate : targetDate;
         legs = [
           { origin, destination, travelDate: targetDate },
           { origin: destination, destination: origin, travelDate: ret }
         ];
-      } else if (tripType === 'MULTI_CITY') {
-        legs = multiCitySectors;
       }
 
       const payload = {
@@ -497,109 +851,40 @@ export default function FlightItineraryPage() {
       if (!data.success) {
         setErrorMsg(data.message || "Failed to retrieve flight schedules for the selected sector.");
         setRawFlights([]);
+        setLegItineraries([]);
         setLoading(false);
         return;
       }
 
       if (Array.isArray(data.data) && data.data.length > 0) {
-        // Map backend returned itineraries
-        const backendItineraries = data.data[0]?.itineraries || [];
+        const normalizedLegs = data.data.map(legEntry =>
+          normalizeLegItineraries(legEntry?.itineraries || [])
+        );
 
-        if (backendItineraries.length > 0) {
-          const normalized = backendItineraries.map((flight, idx) => {
-            const firstSeg = flight.segments?.[0] || {};
-            const lastSeg = flight.segments?.[flight.segments.length - 1] || {};
-            const isDirect = flight.isDirect ?? (flight.segments?.length === 1);
-            
-            // Format duration string
-            const durMins = flight.totalDuration || 150;
-            const hours = Math.floor(durMins / 60);
-            const mins = durMins % 60;
-            const durationFormatted = `${hours}h ${mins}m`;
+        if (normalizedLegs[0] && normalizedLegs[0].length > 0) {
+          setLegItineraries(normalizedLegs);
+          setRawFlights(normalizedLegs[0]);
 
-            // Normalize Layover details
-            const layovers = flight.layovers || [];
-            const layoverText = isDirect 
-              ? 'Non-Stop' 
-              : `${layovers.length} Stop${layovers.length > 1 ? 's' : ''} • ${layovers[0]?.airport || 'Transit'} (${Math.floor((layovers[0]?.duration || 80)/60)}h ${(layovers[0]?.duration || 80)%60}m)`;
-
-            // Pricing normalization (INR)
-            let totalFare = Number(flight.pricing?.totalFare || 0);
-            if (!totalFare || totalFare < 500) {
-              totalFare = Math.round(4000 + idx * 450);
-            }
-            const baseFare = Number(flight.pricing?.baseFare) || Math.round(totalFare * 0.85);
-            const tax = Number(flight.pricing?.tax) || (totalFare - baseFare);
-
-            const cleanFlightNo = (firstSeg?.flightNumber || flight.flightNumber || `HX-${idx + 101}`).split('_')[0];
-
-            return {
-              id: flight.id || `HX-${idx + 101}`,
-              flightNumber: cleanFlightNo,
-              isDirect,
-              totalDuration: durMins,
-              durationFormatted,
-              departureTime: flight.departureTime || firstSeg.departureTime,
-              arrivalTime: flight.arrivalTime || lastSeg.arrivalTime,
-              layovers,
-              layoverText,
-              isRecommended: idx === 0,
-              isCheapest: idx === 1,
-              refundableType: idx % 2 === 0 ? 'Partially Refundable' : (idx === 1 ? 'Non-Refundable' : '100% Refundable'),
-              ecoBadge: idx === 0 ? 'Eco-saver • Carbon Offset Included' : (idx === 1 ? 'Seats left: 3 at this fare' : 'Fast-track Security Clearance'),
-              segments: flight.segments.map((seg, sIdx) => ({
-                flightId: seg.flightId || `SEG-${sIdx}`,
-                flightNumber: (seg.flightNumber || `HX-${200 + sIdx}`).split('_')[0],
-                airline: {
-                  code: seg.airline?.code || 'IX',
-                  name: seg.airline?.name || 'Horizon-X Fleet'
-                },
-                aircraft: seg.aircraft || (seg.airline?.code === '6E' ? 'Airbus A320neo' : 'Boeing 737 MAX 8'),
-                origin: seg.origin,
-                destination: seg.destination,
-                departureTime: seg.departureTime,
-                arrivalTime: seg.arrivalTime,
-                originTerminal: `Terminal ${((sIdx + 1) % 3) + 1}`,
-                destinationTerminal: `Terminal ${((sIdx + 2) % 3) + 1}`,
-                originGate: `Gate ${10 + sIdx}A`,
-                destinationBelt: `Belt 0${sIdx + 2}`,
-                cabinClass: seg.cabinClass || cabinClass,
-                baggage: seg.baggage || '15 KG'
-              })),
-              pricing: {
-                baseFare,
-                tax,
-                totalFare,
-                currency: 'INR'
-              },
-              features: {
-                meal: idx % 2 === 0,
-                baggage: true,
-                usb: true,
-                wifi: idx === 0 || idx === 2
-              }
-            };
-          });
-
-          setRawFlights(normalized);
-
-          // Update price slider bounds
-          const prices = normalized.map(f => f.pricing.totalFare);
+          const prices = normalizedLegs[0].map(f => f.pricing.totalFare);
           const minP = Math.min(...prices);
           const maxP = Math.max(...prices);
           setPriceBounds({ min: Math.max(1000, Math.floor(minP * 0.8)), max: Math.ceil(maxP * 1.2) });
           setMaxPriceFilter(Math.ceil(maxP * 1.1));
         } else {
-          // If no flights found on that date, load realistic mock flights for rich testing
-          setRawFlights(MOCK_FALLBACK_FLIGHTS);
+          const fallback = deduplicateFlightResults(MOCK_FALLBACK_FLIGHTS);
+          setLegItineraries([fallback]);
+          setRawFlights(fallback);
         }
       } else {
-        // Fallback to sample flight schedules
-        setRawFlights(MOCK_FALLBACK_FLIGHTS);
+        const fallback = deduplicateFlightResults(MOCK_FALLBACK_FLIGHTS);
+        setLegItineraries([fallback]);
+        setRawFlights(fallback);
       }
     } catch (err) {
       console.warn('Backend search error, rendering fallback verified manifests:', err);
-      setRawFlights(MOCK_FALLBACK_FLIGHTS);
+      const fallback = deduplicateFlightResults(MOCK_FALLBACK_FLIGHTS);
+      setLegItineraries([fallback]);
+      setRawFlights(fallback);
     } finally {
       setLoading(false);
     }
@@ -635,67 +920,10 @@ export default function FlightItineraryPage() {
       setErrorMsg("Return date cannot depart earlier than departure date.");
       return;
     }
-    updateQueryParams(departureDate, returnDate, tripType);
+    updateQueryParams(departureDate, returnDate, tripType, specialFare);
+    setIsSearchExpanded(false);
     fetchItineraries(departureDate);
   };
-
-  // Generate Flexible Dates (7 days centered around selected date, strictly future dates)
-  const flexibleDates = useMemo(() => {
-    const today = getTodayStr();
-    const maxDate = getMaxDateStr();
-    if (!departureDate) return [];
-
-    // Ensure departureDate is at least today
-    const safeDep = departureDate < today ? today : departureDate;
-    const [sY, sM, sD] = safeDep.split('-').map(Number);
-    const selectedDateObj = new Date(sY, sM - 1, sD);
-    if (isNaN(selectedDateObj.getTime())) return [];
-
-    const [tY, tM, tD] = today.split('-').map(Number);
-    const todayObj = new Date(tY, tM - 1, tD);
-
-    // Number of days between today and selected date
-    const diffDaysFromToday = Math.round((selectedDateObj.getTime() - todayObj.getTime()) / (1000 * 60 * 60 * 24));
-
-    // Anchor start offset so we never start before today
-    // If selected is 3+ days from today, show 3 before and 3 after (startOffset = -3)
-    // If selected is 0, 1, or 2 days from today, start on today (startOffset = -diffDaysFromToday)
-    const startOffset = Math.max(-3, -diffDaysFromToday);
-
-    const days = [];
-    for (let i = 0; i < 7; i++) {
-      const offset = startOffset + i;
-      const d = new Date(selectedDateObj);
-      d.setDate(selectedDateObj.getDate() + offset);
-      const y = d.getFullYear();
-      const m = String(d.getMonth() + 1).padStart(2, '0');
-      const day = String(d.getDate()).padStart(2, '0');
-      const iso = `${y}-${m}-${day}`;
-
-      const weekday = d.toLocaleDateString('en-US', { weekday: 'short' });
-      const monthDay = d.toLocaleDateString('en-US', { month: 'short', day: 'numeric' });
-      
-      const isPast = iso < today;
-      const isFutureExceeded = iso > maxDate;
-      const isSelected = iso === safeDep;
-      const isLowest = i === 1; // 2nd day in strip as lowest fare
-      
-      // Dynamic realistic fare simulation for flexible strip (INR)
-      const fareVariation = Math.abs(offset * 310 + ((i % 3) * 190) - 200);
-      const fare = Math.round(4400 + fareVariation);
-
-      days.push({
-        iso,
-        label: `${weekday}, ${monthDay}`,
-        fare,
-        isSelected,
-        isLowest: isLowest && !isPast && !isFutureExceeded,
-        isPast,
-        isFutureExceeded
-      });
-    }
-    return days;
-  }, [departureDate]);
 
   // Handle clicking on a flexible date
   const handleSelectFlexibleDate = (isoDate) => {
@@ -711,6 +939,7 @@ export default function FlightItineraryPage() {
     }
     setErrorMsg('');
     setDepartureDate(isoDate);
+    let nextReturnDate = returnDate;
     if (tripType === 'ROUND_TRIP' && returnDate && returnDate < isoDate) {
       const [y, m, d] = isoDate.split('-').map(Number);
       const nextRet = new Date(y, m - 1, d);
@@ -718,10 +947,11 @@ export default function FlightItineraryPage() {
       const rY = nextRet.getFullYear();
       const rM = String(nextRet.getMonth() + 1).padStart(2, '0');
       const rD = String(nextRet.getDate()).padStart(2, '0');
-      setReturnDate(`${rY}-${rM}-${rD}`);
+      nextReturnDate = `${rY}-${rM}-${rD}`;
+      setReturnDate(nextReturnDate);
     }
-    updateQueryParams(isoDate, returnDate, tripType);
-    fetchItineraries(isoDate);
+    updateQueryParams(isoDate, nextReturnDate, tripType, specialFare);
+    fetchItineraries(isoDate, nextReturnDate);
   };
 
   // Extract unique airlines from flights
@@ -850,12 +1080,15 @@ export default function FlightItineraryPage() {
     setCurrentPage(1);
   }, [filterStops, maxPriceFilter, selectedTimeSlots, selectedAirlineCodes, featuresFilter, sortBy, departureDate]);
 
-  // Pagination calculation
-  const totalPages = Math.max(1, Math.ceil(filteredFlights.length / itemsPerPage));
+  // Pagination calculation (hide extra pages when totalItems <= itemsPerPage)
+  const totalItems = filteredFlights.length;
+  const totalPages = Math.max(1, Math.ceil(totalItems / itemsPerPage));
+  const safePage = Math.min(currentPage, totalPages);
+  const showPaginationControls = totalItems > itemsPerPage && totalPages > 1;
   const paginatedFlights = useMemo(() => {
-    const start = (currentPage - 1) * itemsPerPage;
+    const start = (safePage - 1) * itemsPerPage;
     return filteredFlights.slice(start, start + itemsPerPage);
-  }, [filteredFlights, currentPage, itemsPerPage]);
+  }, [filteredFlights, safePage, itemsPerPage]);
 
   // Toggle Flight Details Drawer
   const toggleFlightDetails = (id) => {
@@ -889,11 +1122,69 @@ export default function FlightItineraryPage() {
     setCurrentPage(1);
   };
 
-  // Lowest price for Cheapest tab badge
+  // Lowest price for Cheapest tab badge & flexible-dates price anchor
   const lowestPriceFound = useMemo(() => {
-    if (filteredFlights.length === 0) return 4430;
-    return Math.min(...filteredFlights.map(f => f.pricing.totalFare));
-  }, [filteredFlights]);
+    const pool = filteredFlights.length > 0 ? filteredFlights : rawFlights;
+    if (pool.length === 0) return 3931;
+    return Math.min(...pool.map(f => f.pricing.totalFare));
+  }, [filteredFlights, rawFlights]);
+
+  // Generate Flexible Dates anchored to live lowestPriceFound
+  const flexibleDates = useMemo(() => {
+    const today = getTodayStr();
+    const maxDate = getMaxDateStr();
+    if (!departureDate) return [];
+
+    const safeDep = departureDate < today ? today : departureDate;
+    const [sY, sM, sD] = safeDep.split('-').map(Number);
+    const selectedDateObj = new Date(sY, sM - 1, sD);
+    if (isNaN(selectedDateObj.getTime())) return [];
+
+    const [tY, tM, tD] = today.split('-').map(Number);
+    const todayObj = new Date(tY, tM - 1, tD);
+    const diffDaysFromToday = Math.round((selectedDateObj.getTime() - todayObj.getTime()) / (1000 * 60 * 60 * 24));
+    const startOffset = Math.max(-3, -diffDaysFromToday);
+
+    const offsets = [-120, 0, 260, -80, 190, 410, 150];
+    const days = [];
+    for (let i = 0; i < 7; i++) {
+      const offset = startOffset + i;
+      const d = new Date(selectedDateObj);
+      d.setDate(selectedDateObj.getDate() + offset);
+      const y = d.getFullYear();
+      const m = String(d.getMonth() + 1).padStart(2, '0');
+      const day = String(d.getDate()).padStart(2, '0');
+      const iso = `${y}-${m}-${day}`;
+
+      const weekday = d.toLocaleDateString('en-US', { weekday: 'short' });
+      const monthDay = d.toLocaleDateString('en-US', { month: 'short', day: 'numeric' });
+      const isPast = iso < today;
+      const isFutureExceeded = iso > maxDate;
+      const isSelected = iso === safeDep;
+
+      // Anchor selected date strictly to live lowestPriceFound; surrounding dates vary modestly around anchor
+      const fare = isSelected
+        ? lowestPriceFound
+        : Math.max(2000, Math.round(lowestPriceFound + (offsets[i] || 180) + Math.abs(offset) * 95));
+
+      days.push({
+        iso,
+        label: `${weekday}, ${monthDay}`,
+        fare,
+        isSelected,
+        isPast,
+        isFutureExceeded
+      });
+    }
+
+    const activeFares = days.filter(d => !d.isPast && !d.isFutureExceeded).map(d => d.fare);
+    const minActiveFare = activeFares.length > 0 ? Math.min(...activeFares) : lowestPriceFound;
+
+    return days.map(d => ({
+      ...d,
+      isLowest: !d.isPast && !d.isFutureExceeded && d.fare === minActiveFare
+    }));
+  }, [departureDate, lowestPriceFound]);
 
   // Fastest duration for Fastest tab badge
   const fastestDurationFound = useMemo(() => {
@@ -902,87 +1193,117 @@ export default function FlightItineraryPage() {
     return formatDuration(minM);
   }, [filteredFlights]);
 
+  // Concise summary strings for pinned Modify-Search strip
+  const formatStripDate = (isoStr) => {
+    if (!isoStr) return '';
+    const [y, m, d] = isoStr.split('-').map(Number);
+    const dt = new Date(Date.UTC(y, m - 1, d));
+    if (isNaN(dt.getTime())) return isoStr;
+    return dt.toLocaleDateString('en-US', { weekday: 'short', day: 'numeric', month: 'short', timeZone: 'UTC' });
+  };
+  const totalTravellersCount = paxCounts.adults + paxCounts.children + paxCounts.infants;
+  const cabinSummaryLabel =
+    cabinClass === 'PREMIUM_ECONOMY'
+      ? 'Premium Economy'
+      : cabinClass === 'FIRST'
+      ? 'First Class'
+      : cabinClass.charAt(0) + cabinClass.slice(1).toLowerCase();
+  const activeSpecialFareObj = SPECIAL_FARES.find(f => f.id === specialFare) || SPECIAL_FARES[0];
+
   return (
-    <div className="bg-[#fbf9f8] dark:bg-slate-950 text-[#1b1c1c] dark:text-slate-100 font-sans min-h-screen flex flex-col transition-colors duration-200 antialiased selection:bg-blue-100 selection:text-blue-900">
+    <div className="bg-background text-foreground font-sans min-h-screen flex flex-col transition-colors duration-200 antialiased selection:bg-blue-100 selection:text-blue-900 dark:selection:bg-blue-900/40 dark:selection:text-blue-100">
 
       {/* ==============================================================
-         1. TOP NAVIGATION BAR (Fixed, High Contrast, Brand Compliant)
+         1. TOP NAVIGATION BAR (Watermelon UI Surface)
          ============================================================== */}
-      <header className="fixed top-0 left-0 w-full z-50 h-16 bg-white/95 dark:bg-slate-900/95 backdrop-blur-md border-b border-[#E6E6E6] dark:border-slate-800 transition-colors duration-200">
+      <header className="fixed top-0 left-0 w-full z-50 h-16 bg-card/95 backdrop-blur-md border-b border-border transition-colors duration-200">
         <div className="max-w-[1200px] mx-auto px-4 md:px-10 h-full flex items-center justify-between">
-          
+
           {/* Brand Logo & Navigation */}
           <div className="flex items-center gap-8">
-            <Link to="/" className="flex items-center gap-2 text-2xl font-bold text-[#005cab] dark:text-blue-400 tracking-tight group">
-              <span className="material-symbols-outlined text-[#005cab] dark:text-blue-400 text-[28px] group-hover:scale-110 transition-transform">
-                flight_takeoff
-              </span>
-              <span>Horizon<span className="text-blue-500">-X</span></span>
+            <Link to="/" className="flex items-center gap-2 text-xl sm:text-2xl font-bold text-[#0066FF] dark:text-[#3B82F6] tracking-tight group">
+              <PlaneTakeoff className="w-5 h-5 group-hover:scale-105 transition-transform" />
+              <span>Horizon-X</span>
             </Link>
 
             <nav className="hidden md:flex items-center space-x-6 text-[15px]">
-              <Link 
-                to="/flights" 
-                className="text-[#005cab] dark:text-blue-400 font-bold border-b-2 border-[#005cab] dark:border-blue-400 pb-1"
+              <Link
+                to="/flights"
+                className="text-[#0066FF] dark:text-[#3B82F6] font-bold border-b-2 border-[#0066FF] dark:border-[#3B82F6] pb-1"
               >
                 Flights
               </Link>
-              <Link 
-                to="/bookings" 
-                className="text-[#566476] dark:text-slate-400 hover:text-[#005cab] dark:hover:text-blue-400 font-medium transition-colors"
+              <Link
+                to="/bookings"
+                className="text-muted-foreground hover:text-[#0066FF] dark:hover:text-[#3B82F6] font-medium transition-colors"
               >
                 My Bookings
               </Link>
-              <a 
-                href="/#deals" 
-                className="text-[#566476] dark:text-slate-400 hover:text-[#005cab] dark:hover:text-blue-400 font-medium transition-colors"
+              <Link
+                to="/#offers"
+                className="text-muted-foreground hover:text-[#0066FF] dark:hover:text-[#3B82F6] font-medium transition-colors"
+              >
+                Offers
+              </Link>
+              <Link
+                to="/#deals"
+                className="text-muted-foreground hover:text-[#0066FF] dark:hover:text-[#3B82F6] font-medium transition-colors"
               >
                 Deals
-              </a>
-              <a 
-                href="/#support" 
-                className="text-[#566476] dark:text-slate-400 hover:text-[#005cab] dark:hover:text-blue-400 font-medium transition-colors"
+              </Link>
+              <Link
+                to="/#support"
+                className="text-muted-foreground hover:text-[#0066FF] dark:hover:text-[#3B82F6] font-medium transition-colors"
               >
                 Support
-              </a>
+              </Link>
             </nav>
           </div>
 
-          {/* Trailing Controls & Auth Links (Cleartrip unified Sign In, no Create Account) */}
+          {/* Trailing Controls & Auth Links */}
           <div className="flex items-center gap-3">
             <ThemeToggle showLabel={false} />
 
             {user ? (
               <div className="flex items-center gap-3">
+                <div
+                  title="Horizon-X Passenger Wallet Balance"
+                  className="flex items-center gap-1.5 px-2.5 py-1.5 bg-emerald-50 dark:bg-emerald-950/40 border border-emerald-200 dark:border-emerald-800 text-emerald-800 dark:text-emerald-200 rounded-lg text-xs font-bold shadow-2xs"
+                >
+                  <Wallet className="w-4 h-4 text-emerald-600 dark:text-emerald-400" />
+                  <span>Wallet: ₹{Number(walletBalance ?? user?.walletBalance ?? 0).toLocaleString('en-IN')}</span>
+                </div>
                 <Link
                   to="/bookings"
-                  className="text-xs font-semibold text-slate-700 dark:text-slate-200 hover:text-[#005cab] dark:hover:text-blue-400 px-3 py-1.5 rounded-lg border border-slate-200 dark:border-slate-700 hover:bg-slate-50 dark:hover:bg-slate-800 transition-all flex items-center gap-1.5"
+                  className="md:hidden text-xs font-semibold text-foreground hover:text-[#0066FF] dark:hover:text-[#3B82F6] px-3 py-1.5 rounded-lg border border-border hover:bg-secondary transition-all flex items-center gap-1.5"
                 >
-                  <span className="material-symbols-outlined text-[16px] text-[#005cab] dark:text-blue-400">airplane_ticket</span>
+                  <Ticket className="w-4 h-4 text-[#0066FF] dark:text-[#3B82F6]" />
                   <span className="hidden sm:inline">My Bookings</span>
                 </Link>
-                <div className="flex items-center gap-2 pl-1 border-l border-slate-200 dark:border-slate-800">
-                  <div className="w-8 h-8 rounded-full bg-[#005cab]/10 dark:bg-blue-900/30 text-[#005cab] dark:text-blue-400 flex items-center justify-center text-xs font-bold border border-[#005cab]/20">
+                <div className="flex items-center gap-2 pl-1 border-l border-border">
+                  <div className="w-8 h-8 rounded-full bg-[#0066FF]/10 dark:bg-[#3B82F6]/20 text-[#0066FF] dark:text-[#3B82F6] flex items-center justify-center text-xs font-bold border border-[#0066FF]/20">
                     {user.firstName ? user.firstName.charAt(0).toUpperCase() : 'U'}
                   </div>
-                  <span className="text-xs font-semibold text-slate-800 dark:text-slate-200 hidden sm:inline max-w-[100px] truncate">
+                  <span className="text-xs font-semibold text-foreground hidden sm:inline max-w-[100px] truncate">
                     {user.firstName || 'Traveler'}
                   </span>
                   <button
+                    type="button"
                     onClick={handleSignOut}
                     title="Sign Out"
-                    className="text-xs text-slate-400 hover:text-red-500 transition-colors p-1 cursor-pointer"
+                    className="text-xs text-muted-foreground hover:text-red-500 transition-colors p-1 cursor-pointer"
                   >
-                    <span className="material-symbols-outlined text-[16px]">logout</span>
+                    <LogOut className="w-4 h-4" />
                   </button>
                 </div>
               </div>
             ) : (
-              <Link 
-                to="/signin" 
-                className="bg-[#005cab] hover:bg-[#004786] text-white text-xs sm:text-sm font-semibold px-4 py-2 rounded-lg shadow-sm hover:shadow transition-all flex items-center gap-1.5"
+              <Link
+                to="/signin"
+                state={{ from: '/flights' }}
+                className="bg-[#0066FF] hover:bg-[#0052CC] dark:bg-[#3B82F6] dark:hover:bg-[#2563EB] text-white text-xs sm:text-sm font-semibold px-4 py-2 rounded-xl shadow-xs transition-all flex items-center gap-1.5"
               >
-                <span className="material-symbols-outlined text-[16px]">account_circle</span>
+                <UserCircle className="w-4 h-4" />
                 <span>Sign In</span>
               </Link>
             )}
@@ -992,485 +1313,469 @@ export default function FlightItineraryPage() {
       </header>
 
       {/* ==============================================================
-         2. MAIN WORKSPACE CANVAS
+         1B. PINNED COMPACT MODIFY-SEARCH STRIP (Under Header)
          ============================================================== */}
-      <main className="flex-grow pt-20 pb-16 max-w-[1200px] mx-auto px-4 md:px-10 w-full">
-
-        {/* ──────────────────────────────────────────────────────────
-           SEARCH MODIFIER BAR (Trip Type, Route, Dates, Travellers)
-           ────────────────────────────────────────────────────────── */}
-        <section className="mt-4 mb-6 bg-white dark:bg-slate-900 border border-[#E6E6E6] dark:border-slate-800 rounded-2xl p-5 shadow-xs">
-          
-          {/* Trip Type Tabs & Guarantees */}
-          <div className="flex flex-wrap items-center justify-between gap-4 pb-4 border-b border-[#E6E6E6] dark:border-slate-800">
-            <div className="flex items-center space-x-2">
-              <button
-                type="button"
-                onClick={() => {
-                  setTripType('ONEWAY');
-                  setReturnDate('');
-                }}
-                className={`px-4 py-1.5 rounded-full text-xs font-semibold transition-all cursor-pointer ${
-                  tripType === 'ONEWAY'
-                    ? 'bg-[#005cab] text-white shadow-sm'
-                    : 'bg-[#f5f3f3] dark:bg-slate-800 text-[#404754] dark:text-slate-300 hover:bg-[#d3e1f6] dark:hover:bg-slate-700'
-                }`}
-              >
-                One Way
-              </button>
-              <button
-                type="button"
-                onClick={() => {
-                  setTripType('ROUND_TRIP');
-                  const today = getTodayStr();
-                  const max = getMaxDateStr();
-                  if (!returnDate || returnDate < departureDate) {
-                    const [dY, dM, dD] = (departureDate || today).split('-').map(Number);
-                    const ret = new Date(dY, dM - 1, dD);
-                    ret.setDate(ret.getDate() + 3);
-                    const rY = ret.getFullYear();
-                    const rM = String(ret.getMonth() + 1).padStart(2, '0');
-                    const rD = String(ret.getDate()).padStart(2, '0');
-                    const nextRet = `${rY}-${rM}-${rD}`;
-                    setReturnDate(nextRet <= max ? nextRet : max);
-                  }
-                }}
-                className={`px-4 py-1.5 rounded-full text-xs font-semibold transition-all cursor-pointer ${
-                  tripType === 'ROUND_TRIP'
-                    ? 'bg-[#005cab] text-white shadow-sm'
-                    : 'bg-[#f5f3f3] dark:bg-slate-800 text-[#404754] dark:text-slate-300 hover:bg-[#d3e1f6] dark:hover:bg-slate-700'
-                }`}
-              >
-                Round Trip
-              </button>
-              <button
-                type="button"
-                onClick={() => {
-                  setTripType('MULTI_CITY');
-                  setReturnDate('');
-                }}
-                className={`px-4 py-1.5 rounded-full text-xs font-semibold transition-all cursor-pointer ${
-                  tripType === 'MULTI_CITY'
-                    ? 'bg-[#005cab] text-white shadow-sm'
-                    : 'bg-[#f5f3f3] dark:bg-slate-800 text-[#404754] dark:text-slate-300 hover:bg-[#d3e1f6] dark:hover:bg-slate-700'
-                }`}
-              >
-                Multi-City
-              </button>
-            </div>
-
-            <div className="flex items-center gap-3 text-[#566476] dark:text-slate-400 text-xs font-medium">
-              <span className="flex items-center gap-1 text-[#00A698] font-semibold">
-                <span className="material-symbols-outlined text-[16px]">verified</span>
-                Best Price Guaranteed
-              </span>
-              <span className="hidden sm:inline">•</span>
-              <span className="hidden sm:flex items-center gap-1 text-[#005cab] dark:text-blue-400 font-semibold">
-                <span className="material-symbols-outlined text-[16px]">luggage</span>
-                Free Cabin Baggage Included
-              </span>
-            </div>
+      <div className="sticky top-16 z-30 w-full bg-card/95 backdrop-blur-md border-b border-border shadow-2xs transition-colors">
+        <div className="max-w-[1200px] mx-auto px-4 md:px-10 py-2.5 flex flex-wrap items-center justify-between gap-3">
+          <div className="flex flex-wrap items-center gap-2 sm:gap-3 text-xs sm:text-sm min-w-0">
+            <span className="font-extrabold text-foreground tracking-tight flex items-center gap-1.5">
+              {tripType === 'ROUND_TRIP'
+                ? `${origin} ⇄ ${destination}`
+                : `${origin} → ${destination}`}
+            </span>
+            <span className="text-muted-foreground">&bull;</span>
+            <span className="font-medium text-muted-foreground">
+              {tripType === 'ROUND_TRIP' && returnDate
+                ? `${formatStripDate(departureDate)} – ${formatStripDate(returnDate)}`
+                : formatStripDate(departureDate)}
+            </span>
+            <span className="text-muted-foreground hidden sm:inline">&bull;</span>
+            <span className="text-muted-foreground font-medium hidden sm:inline">
+              {totalTravellersCount} {totalTravellersCount === 1 ? 'Adult' : 'Travellers'}, {cabinSummaryLabel}
+            </span>
+            <span className="text-muted-foreground">&bull;</span>
+            <Badge
+              variant={specialFare === 'REGULAR' ? 'secondary' : 'default'}
+              className="text-[11px] font-bold"
+            >
+              {activeSpecialFareObj.label}
+            </Badge>
           </div>
 
-          {/* Standard One-Way & Round-Trip Inputs */}
-          {tripType !== 'MULTI_CITY' ? (
-            <form onSubmit={handleSearchSubmit} className="grid grid-cols-1 md:grid-cols-12 gap-2.5 mt-4 items-center">
-              
-              {/* Origin Field */}
-              <div 
-                onClick={() => setAirportModal('origin')}
-                className={`${
-                  tripType === 'ROUND_TRIP' ? 'md:col-span-3 lg:col-span-2' : 'md:col-span-3'
-                } bg-[#f5f3f3] dark:bg-slate-800/80 hover:bg-[#ebf3fc] dark:hover:bg-slate-800 rounded-xl p-3 border border-transparent hover:border-[#005cab] transition-all cursor-pointer`}
-              >
-                <label className="block text-[11px] font-semibold text-[#566476] dark:text-slate-400 uppercase tracking-wider">
-                  From
-                </label>
-                <div className="flex items-baseline justify-between mt-0.5">
-                  <span className="text-xl font-black text-[#1b1c1c] dark:text-white tracking-tight">
-                    {origin}
-                  </span>
-                  <span className="text-xs text-[#566476] dark:text-slate-400 truncate ml-2">
-                    {airportDirectory[origin]?.city || origin}, {airportDirectory[origin]?.airport?.split(',')[0]}
-                  </span>
-                </div>
-              </div>
+          <Button
+            type="button"
+            size="sm"
+            variant={isSearchExpanded ? 'outline' : 'default'}
+            onClick={() => setIsSearchExpanded(prev => !prev)}
+            className={isSearchExpanded ? 'border-border' : 'bg-[#0066FF] hover:bg-[#0052CC] dark:bg-[#3B82F6] dark:hover:bg-[#2563EB] text-white dark:text-white'}
+          >
+            {isSearchExpanded ? (
+              <>
+                <X className="w-3.5 h-3.5" />
+                <span>Close</span>
+              </>
+            ) : (
+              <>
+                <Pencil className="w-3.5 h-3.5" />
+                <span>Edit Search</span>
+              </>
+            )}
+          </Button>
+        </div>
+      </div>
 
-              {/* Route Switcher Button */}
-              <div className={`${
-                tripType === 'ROUND_TRIP' ? 'hidden lg:flex justify-center -mx-3 z-10 lg:col-span-1' : 'hidden md:flex justify-center -mx-3 z-10 md:col-span-1'
-              }`}>
-                <button
-                  type="button"
-                  onClick={handleSwapRoute}
-                  aria-label="Swap origin and destination"
-                  className="w-8 h-8 rounded-full bg-white dark:bg-slate-800 border border-[#E6E6E6] dark:border-slate-700 flex items-center justify-center text-[#005cab] dark:text-blue-400 hover:scale-110 shadow-xs transition-all duration-300 cursor-pointer"
-                >
-                  <span 
-                    className="material-symbols-outlined text-[18px] transition-transform duration-300"
-                    style={{ transform: swapRotate ? 'rotate(180deg)' : 'rotate(0deg)' }}
-                  >
-                    sync_alt
-                  </span>
-                </button>
-              </div>
+      {/* ==============================================================
+         2. MAIN WORKSPACE CANVAS
+         ============================================================== */}
+      <main className="flex-grow pt-22 pb-16 max-w-[1200px] mx-auto px-4 md:px-10 w-full">
 
-              {/* Destination Field */}
-              <div 
-                onClick={() => setAirportModal('destination')}
-                className={`${
-                  tripType === 'ROUND_TRIP' ? 'md:col-span-3 lg:col-span-2' : 'md:col-span-3'
-                } bg-[#f5f3f3] dark:bg-slate-800/80 hover:bg-[#ebf3fc] dark:hover:bg-slate-800 rounded-xl p-3 border border-transparent hover:border-[#005cab] transition-all cursor-pointer`}
-              >
-                <label className="block text-[11px] font-semibold text-[#566476] dark:text-slate-400 uppercase tracking-wider">
-                  To
-                </label>
-                <div className="flex items-baseline justify-between mt-0.5">
-                  <span className="text-xl font-black text-[#1b1c1c] dark:text-white tracking-tight">
-                    {destination}
-                  </span>
-                  <span className="text-xs text-[#566476] dark:text-slate-400 truncate ml-2">
-                    {airportDirectory[destination]?.city || destination}, {airportDirectory[destination]?.airport?.split(',')[0]}
-                  </span>
-                </div>
-              </div>
-
-              {/* Departure Date Field */}
-              <div 
-                onClick={() => triggerDatePicker(depDateInputRef)}
-                className={`${
-                  tripType === 'ROUND_TRIP' ? 'md:col-span-3 lg:col-span-2' : 'md:col-span-2'
-                } bg-[#f5f3f3] dark:bg-slate-800/80 hover:bg-[#ebf3fc] dark:hover:bg-slate-800 rounded-xl p-3 border border-transparent hover:border-[#005cab] focus-within:border-[#005cab] transition-all cursor-pointer select-none`}
-              >
-                <label className="block text-[11px] font-semibold text-[#566476] dark:text-slate-400 uppercase tracking-wider cursor-pointer" htmlFor="dep-date">
-                  Departure Date
-                </label>
-                <div className="flex items-center gap-1.5 mt-1 text-xs font-bold text-[#1b1c1c] dark:text-white">
-                  <span className="material-symbols-outlined text-[18px] text-[#005cab] dark:text-blue-400 flex-shrink-0 pointer-events-none">
-                    calendar_month
-                  </span>
-                  <input
-                    ref={depDateInputRef}
-                    id="dep-date"
-                    type="date"
-                    value={departureDate}
-                    min={todayStr}
-                    max={maxDateStr}
-                    onClick={(e) => {
-                      e.stopPropagation();
-                      triggerDatePicker(depDateInputRef);
-                    }}
-                    onChange={(e) => {
-                      const val = e.target.value;
-                      if (!val) return;
-                      if (val < todayStr) {
-                        setErrorMsg(`Departure date cannot be in the past (${val}).`);
-                        return;
-                      }
-                      setErrorMsg('');
-                      setDepartureDate(val);
-                      if (tripType === 'ROUND_TRIP' && returnDate && returnDate < val) {
-                        setReturnDate(val);
-                      }
-                    }}
-                    className="bg-transparent font-medium border-none outline-none focus:ring-0 text-xs text-[#1b1c1c] dark:text-white cursor-pointer w-full p-0 [color-scheme:light] dark:[color-scheme:dark] [&::-webkit-calendar-picker-indicator]:cursor-pointer"
-                  />
-                </div>
-              </div>
-
-              {/* Return Date Field (Shown when Round Trip is selected) */}
-              {tripType === 'ROUND_TRIP' && (
-                <div 
-                  onClick={() => triggerDatePicker(retDateInputRef)}
-                  className="md:col-span-3 lg:col-span-2 bg-[#f5f3f3] dark:bg-slate-800/80 hover:bg-[#ebf3fc] dark:hover:bg-slate-800 rounded-xl p-3 border border-transparent hover:border-[#005cab] focus-within:border-[#005cab] transition-all cursor-pointer select-none"
-                >
-                  <label className="block text-[11px] font-semibold text-[#566476] dark:text-slate-400 uppercase tracking-wider cursor-pointer" htmlFor="ret-date">
-                    Return Date
-                  </label>
-                  <div className="flex items-center gap-1.5 mt-1 text-xs font-bold text-[#1b1c1c] dark:text-white">
-                    <span className="material-symbols-outlined text-[18px] text-[#005cab] dark:text-blue-400 flex-shrink-0 pointer-events-none">
-                      event_repeat
-                    </span>
-                    <input
-                      ref={retDateInputRef}
-                      id="ret-date"
-                      type="date"
-                      value={returnDate || departureDate}
-                      min={departureDate || todayStr}
-                      max={maxDateStr}
-                      onClick={(e) => {
-                        e.stopPropagation();
-                        triggerDatePicker(retDateInputRef);
-                      }}
-                      onChange={(e) => {
-                        const val = e.target.value;
-                        if (!val) return;
-                        if (val < (departureDate || todayStr)) {
-                          setErrorMsg(`Return date cannot be earlier than departure date.`);
-                          return;
+        {/* ──────────────────────────────────────────────────────────
+           EXPANDABLE SEARCH MODIFIER PANEL (Watermelon Card)
+           ────────────────────────────────────────────────────────── */}
+        {isSearchExpanded && (
+          <Card className="mt-2 mb-6 bg-card border-border rounded-2xl p-5 shadow-lg animate-in fade-in duration-150">
+            {/* Trip Type Tabs & Guarantees */}
+            <div className="flex flex-wrap items-center justify-between gap-4 pb-4 border-b border-border">
+              <div className="flex items-center space-x-2">
+                {[
+                  { key: 'ONEWAY', label: 'One Way' },
+                  { key: 'ROUND_TRIP', label: 'Round Trip' }
+                ].map(t => {
+                  const active = tripType === t.key;
+                  return (
+                    <button
+                      key={t.key}
+                      type="button"
+                      onClick={() => {
+                        setTripType(t.key);
+                        if (t.key === 'ROUND_TRIP') {
+                          const today = getTodayStr();
+                          const max = getMaxDateStr();
+                          if (!returnDate || returnDate < departureDate) {
+                            const [dY, dM, dD] = (departureDate || today).split('-').map(Number);
+                            const ret = new Date(dY, dM - 1, dD);
+                            ret.setDate(ret.getDate() + 3);
+                            const rY = ret.getFullYear();
+                            const rM = String(ret.getMonth() + 1).padStart(2, '0');
+                            const rD = String(ret.getDate()).padStart(2, '0');
+                            const nextRet = `${rY}-${rM}-${rD}`;
+                            setReturnDate(nextRet <= max ? nextRet : max);
+                          }
+                        } else {
+                          setReturnDate('');
                         }
-                        setErrorMsg('');
-                        setReturnDate(val);
                       }}
-                      className="bg-transparent font-medium border-none outline-none focus:ring-0 text-xs text-[#1b1c1c] dark:text-white cursor-pointer w-full p-0 [color-scheme:light] dark:[color-scheme:dark] [&::-webkit-calendar-picker-indicator]:cursor-pointer"
-                    />
-                  </div>
-                </div>
-              )}
-
-              {/* Travellers & Cabin Class Dropdown */}
-              <div className={`relative ${
-                tripType === 'ROUND_TRIP' ? 'md:col-span-4 lg:col-span-2' : 'md:col-span-2'
-              }`} ref={paxRef}>
-                <div 
-                  onClick={() => setIsPaxDropdownOpen(!isPaxDropdownOpen)}
-                  className="bg-[#f5f3f3] dark:bg-slate-800/80 hover:bg-[#ebf3fc] dark:hover:bg-slate-800 rounded-xl p-3 border border-transparent hover:border-[#005cab] transition-all cursor-pointer"
-                >
-                  <label className="block text-[11px] font-semibold text-[#566476] dark:text-slate-400 uppercase tracking-wider">
-                    Traveller & Class
-                  </label>
-                  <div className="flex items-center gap-1.5 mt-1 text-xs font-bold text-[#1b1c1c] dark:text-white truncate">
-                    <span className="material-symbols-outlined text-[18px] text-[#005cab] dark:text-blue-400">
-                      person
-                    </span>
-                    <span>{paxCounts.adults + paxCounts.children + paxCounts.infants} Traveller, {cabinClass}</span>
-                  </div>
-                </div>
-
-                {/* Dropdown Popover */}
-                {isPaxDropdownOpen && (
-                  <div className="absolute right-0 top-full mt-2 w-72 bg-white dark:bg-slate-900 border border-[#E6E6E6] dark:border-slate-800 rounded-2xl shadow-xl p-4 z-40 animate-fadeIn">
-                    <div className="space-y-3 pb-3 border-b border-[#E6E6E6] dark:border-slate-800">
-                      <div className="flex items-center justify-between">
-                        <div>
-                          <p className="text-xs font-bold text-[#1b1c1c] dark:text-white">Adults</p>
-                          <p className="text-[10px] text-[#566476] dark:text-slate-400">Age 12+ years</p>
-                        </div>
-                        <div className="flex items-center gap-2">
-                          <button 
-                            type="button"
-                            onClick={() => setPaxCounts(p => ({ ...p, adults: Math.max(1, p.adults - 1) }))}
-                            className="w-7 h-7 rounded-full bg-slate-100 dark:bg-slate-800 flex items-center justify-center font-bold text-sm hover:bg-slate-200"
-                          >
-                            -
-                          </button>
-                          <span className="w-5 text-center text-xs font-bold">{paxCounts.adults}</span>
-                          <button 
-                            type="button"
-                            onClick={() => setPaxCounts(p => ({ ...p, adults: Math.min(9, p.adults + 1) }))}
-                            className="w-7 h-7 rounded-full bg-slate-100 dark:bg-slate-800 flex items-center justify-center font-bold text-sm hover:bg-slate-200"
-                          >
-                            +
-                          </button>
-                        </div>
-                      </div>
-
-                      <div className="flex items-center justify-between">
-                        <div>
-                          <p className="text-xs font-bold text-[#1b1c1c] dark:text-white">Children</p>
-                          <p className="text-[10px] text-[#566476] dark:text-slate-400">Age 2-11 years</p>
-                        </div>
-                        <div className="flex items-center gap-2">
-                          <button 
-                            type="button"
-                            onClick={() => setPaxCounts(p => ({ ...p, children: Math.max(0, p.children - 1) }))}
-                            className="w-7 h-7 rounded-full bg-slate-100 dark:bg-slate-800 flex items-center justify-center font-bold text-sm hover:bg-slate-200"
-                          >
-                            -
-                          </button>
-                          <span className="w-5 text-center text-xs font-bold">{paxCounts.children}</span>
-                          <button 
-                            type="button"
-                            onClick={() => setPaxCounts(p => ({ ...p, children: Math.min(6, p.children + 1) }))}
-                            className="w-7 h-7 rounded-full bg-slate-100 dark:bg-slate-800 flex items-center justify-center font-bold text-sm hover:bg-slate-200"
-                          >
-                            +
-                          </button>
-                        </div>
-                      </div>
-
-                      <div className="flex items-center justify-between">
-                        <div>
-                          <p className="text-xs font-bold text-[#1b1c1c] dark:text-white">Infants</p>
-                          <p className="text-[10px] text-[#566476] dark:text-slate-400">Under 2 years (lap)</p>
-                        </div>
-                        <div className="flex items-center gap-2">
-                          <button 
-                            type="button"
-                            onClick={() => setPaxCounts(p => ({ ...p, infants: Math.max(0, p.infants - 1) }))}
-                            className="w-7 h-7 rounded-full bg-slate-100 dark:bg-slate-800 flex items-center justify-center font-bold text-sm hover:bg-slate-200"
-                          >
-                            -
-                          </button>
-                          <span className="w-5 text-center text-xs font-bold">{paxCounts.infants}</span>
-                          <button 
-                            type="button"
-                            onClick={() => setPaxCounts(p => ({ ...p, infants: Math.min(p.adults, p.infants + 1) }))}
-                            className="w-7 h-7 rounded-full bg-slate-100 dark:bg-slate-800 flex items-center justify-center font-bold text-sm hover:bg-slate-200"
-                          >
-                            +
-                          </button>
-                        </div>
-                      </div>
-                    </div>
-
-                    <div className="pt-3">
-                      <label className="block text-[11px] font-semibold text-[#566476] dark:text-slate-400 mb-1.5 uppercase">
-                        Cabin Class
-                      </label>
-                      <div className="grid grid-cols-2 gap-1.5">
-                        {['ECONOMY', 'PREMIUM_ECONOMY', 'BUSINESS', 'FIRST'].map(cClass => (
-                          <button
-                            key={cClass}
-                            type="button"
-                            onClick={() => setCabinClass(cClass)}
-                            className={`px-2 py-1.5 rounded-lg text-[11px] font-semibold transition ${
-                              cabinClass === cClass 
-                                ? 'bg-[#005cab] text-white' 
-                                : 'bg-slate-100 dark:bg-slate-800 text-slate-700 dark:text-slate-300'
-                            }`}
-                          >
-                            {cClass.replace('_', ' ')}
-                          </button>
-                        ))}
-                      </div>
-                    </div>
-                  </div>
-                )}
+                      className={`px-4 py-1.5 rounded-full text-xs font-semibold transition-all cursor-pointer ${
+                        active
+                          ? 'bg-[#0066FF] dark:bg-[#3B82F6] text-white shadow-xs'
+                          : 'bg-secondary text-muted-foreground hover:text-foreground'
+                      }`}
+                    >
+                      {t.label}
+                    </button>
+                  );
+                })}
               </div>
 
-              {/* Search Action CTA Button */}
-              <div className={`${
-                tripType === 'ROUND_TRIP' ? 'md:col-span-2 lg:col-span-1' : 'md:col-span-1'
-              }`}>
-                <button
-                  type="submit"
-                  disabled={loading}
-                  className="w-full h-full min-h-[56px] bg-[#005cab] hover:bg-[#004786] active:scale-95 text-white rounded-xl flex items-center justify-center p-3 transition shadow-sm cursor-pointer"
-                  title="Search Flights"
-                >
-                  {loading ? (
-                    <span className="inline-block w-5 h-5 border-2 border-white border-t-transparent rounded-full animate-spin" />
-                  ) : (
-                    <span className="material-symbols-outlined text-[24px]">search</span>
-                  )}
-                </button>
-              </div>
-
-            </form>
-          ) : (
-            /* Multi-City Journey Builder */
-            <div className="space-y-3 mt-4">
-              {multiCitySectors.map((sector, sIdx) => (
-                <div key={sIdx} className="grid grid-cols-1 md:grid-cols-12 gap-3 items-center bg-[#f5f3f3] dark:bg-slate-800/60 p-3 rounded-xl border border-[#E6E6E6] dark:border-slate-800">
-                  <div className="md:col-span-1 font-bold text-xs text-[#005cab] dark:text-blue-400">
-                    Sector {sIdx + 1}
-                  </div>
-                  <div 
-                    onClick={() => setAirportModal({ multiIndex: sIdx, field: 'origin' })}
-                    className="md:col-span-4 bg-white dark:bg-slate-900 rounded-lg p-2.5 cursor-pointer border border-[#E6E6E6] dark:border-slate-700 hover:border-[#005cab] transition"
-                  >
-                    <span className="text-[10px] text-slate-400 block font-semibold">FROM</span>
-                    <span className="font-bold text-sm">{sector.origin}</span> - {airportDirectory[sector.origin]?.city || sector.origin}
-                  </div>
-                  <div 
-                    onClick={() => setAirportModal({ multiIndex: sIdx, field: 'destination' })}
-                    className="md:col-span-4 bg-white dark:bg-slate-900 rounded-lg p-2.5 cursor-pointer border border-[#E6E6E6] dark:border-slate-700 hover:border-[#005cab] transition"
-                  >
-                    <span className="text-[10px] text-slate-400 block font-semibold">TO</span>
-                    <span className="font-bold text-sm">{sector.destination}</span> - {airportDirectory[sector.destination]?.city || sector.destination}
-                  </div>
-                  <div 
-                    onClick={(e) => {
-                      const inp = e.currentTarget.querySelector('input[type="date"]');
-                      try { inp?.showPicker(); } catch(_) { inp?.focus(); }
-                    }}
-                    className="md:col-span-3 bg-white dark:bg-slate-900 rounded-lg p-2.5 border border-[#E6E6E6] dark:border-slate-700 cursor-pointer hover:border-[#005cab] transition select-none"
-                  >
-                    <span className="text-[10px] text-slate-400 block font-semibold">DATE</span>
-                    <input 
-                      type="date"
-                      min={sIdx === 0 ? todayStr : (multiCitySectors[sIdx - 1]?.travelDate || todayStr)}
-                      max={maxDateStr}
-                      value={sector.travelDate}
-                      onClick={(e) => {
-                        e.stopPropagation();
-                        try { e.target.showPicker(); } catch(_) {}
-                      }}
-                      onChange={(e) => {
-                        const val = e.target.value;
-                        if (!val || val < todayStr) return;
-                        const updated = [...multiCitySectors];
-                        updated[sIdx].travelDate = val;
-                        setMultiCitySectors(updated);
-                      }}
-                      className="bg-transparent font-medium text-xs text-[#1b1c1c] dark:text-white border-none p-0 outline-none w-full cursor-pointer [color-scheme:light] dark:[color-scheme:dark] [&::-webkit-calendar-picker-indicator]:cursor-pointer"
-                    />
-                  </div>
-                </div>
-              ))}
-              <div className="flex justify-between items-center pt-2">
-                <button
-                  type="button"
-                  onClick={() => {
-                    const lastSec = multiCitySectors[multiCitySectors.length - 1];
-                    setMultiCitySectors([...multiCitySectors, { origin: lastSec.destination, destination: 'CCU', travelDate: lastSec.travelDate }]);
-                  }}
-                  className="text-xs font-bold text-[#005cab] dark:text-blue-400 flex items-center gap-1 hover:underline cursor-pointer"
-                >
-                  <span className="material-symbols-outlined text-[16px]">add_circle</span>
-                  Add Another Flight Sector
-                </button>
-                <button
-                  type="button"
-                  onClick={() => fetchItineraries(multiCitySectors[0].travelDate)}
-                  className="px-6 py-2.5 bg-[#005cab] text-white rounded-xl text-xs font-bold shadow hover:bg-[#004786] transition cursor-pointer"
-                >
-                  Search Multi-City Schedules
-                </button>
+              <div className="flex items-center gap-3 text-muted-foreground text-xs font-medium">
+                <span className="flex items-center gap-1 text-emerald-600 dark:text-emerald-400 font-semibold">
+                  <ShieldCheck className="w-4 h-4" />
+                  Best Price Guaranteed
+                </span>
+                <span className="hidden sm:inline">&bull;</span>
+                <span className="hidden sm:flex items-center gap-1 text-[#0066FF] dark:text-[#3B82F6] font-semibold">
+                  <Luggage className="w-4 h-4" />
+                  7 kg Cabin Baggage Included
+                </span>
               </div>
             </div>
-          )}
 
-        </section>
+            {/* Standard One-Way & Round-Trip Inputs */}
+            <form onSubmit={handleSearchSubmit} className="space-y-4 mt-4">
+                <div className="grid grid-cols-1 md:grid-cols-12 gap-2.5 items-center">
+                  {/* Origin Field */}
+                  <div
+                    onClick={() => setAirportModal('origin')}
+                    className={`${
+                      tripType === 'ROUND_TRIP' ? 'md:col-span-3 lg:col-span-2' : 'md:col-span-3'
+                    } bg-secondary/70 hover:bg-secondary rounded-xl p-3 border border-border hover:border-[#0066FF] dark:hover:border-[#3B82F6] transition-all cursor-pointer`}
+                  >
+                    <label className="block text-[11px] font-semibold text-muted-foreground uppercase tracking-wider">
+                      From
+                    </label>
+                    <div className="flex items-baseline justify-between mt-0.5">
+                      <span className="text-xl font-black text-foreground tracking-tight">
+                        {origin}
+                      </span>
+                      <span className="text-xs text-muted-foreground truncate ml-2">
+                        {airportDirectory[origin]?.city || origin}
+                      </span>
+                    </div>
+                  </div>
+
+                  {/* Route Switcher Button */}
+                  <div
+                    className={`${
+                      tripType === 'ROUND_TRIP'
+                        ? 'hidden lg:flex justify-center -mx-3 z-10 lg:col-span-1'
+                        : 'hidden md:flex justify-center -mx-3 z-10 md:col-span-1'
+                    }`}
+                  >
+                    <button
+                      type="button"
+                      onClick={handleSwapRoute}
+                      aria-label="Swap origin and destination"
+                      className="w-8 h-8 rounded-full bg-card border border-border flex items-center justify-center text-[#0066FF] dark:text-[#3B82F6] hover:scale-110 shadow-xs transition-all duration-300 cursor-pointer"
+                    >
+                      <ArrowLeftRight
+                        className="w-4 h-4 transition-transform duration-300"
+                        style={{ transform: swapRotate ? 'rotate(180deg)' : 'rotate(0deg)' }}
+                      />
+                    </button>
+                  </div>
+
+                  {/* Destination Field */}
+                  <div
+                    onClick={() => setAirportModal('destination')}
+                    className={`${
+                      tripType === 'ROUND_TRIP' ? 'md:col-span-3 lg:col-span-2' : 'md:col-span-3'
+                    } bg-secondary/70 hover:bg-secondary rounded-xl p-3 border border-border hover:border-[#0066FF] dark:hover:border-[#3B82F6] transition-all cursor-pointer`}
+                  >
+                    <label className="block text-[11px] font-semibold text-muted-foreground uppercase tracking-wider">
+                      To
+                    </label>
+                    <div className="flex items-baseline justify-between mt-0.5">
+                      <span className="text-xl font-black text-foreground tracking-tight">
+                        {destination}
+                      </span>
+                      <span className="text-xs text-muted-foreground truncate ml-2">
+                        {airportDirectory[destination]?.city || destination}
+                      </span>
+                    </div>
+                  </div>
+
+                  {/* Departure Date Field */}
+                  <div
+                    onClick={() => triggerDatePicker(depDateInputRef)}
+                    className={`${
+                      tripType === 'ROUND_TRIP' ? 'md:col-span-3 lg:col-span-2' : 'md:col-span-2'
+                    } bg-secondary/70 hover:bg-secondary rounded-xl p-3 border border-border hover:border-[#0066FF] dark:hover:border-[#3B82F6] transition-all cursor-pointer select-none`}
+                  >
+                    <label className="block text-[11px] font-semibold text-muted-foreground uppercase tracking-wider cursor-pointer" htmlFor="dep-date">
+                      Departure Date
+                    </label>
+                    <div className="flex items-center gap-1.5 mt-1 text-xs font-bold text-foreground">
+                      <Calendar className="w-4 h-4 text-[#0066FF] dark:text-[#3B82F6] shrink-0 pointer-events-none" />
+                      <input
+                        ref={depDateInputRef}
+                        id="dep-date"
+                        type="date"
+                        value={departureDate}
+                        min={todayStr}
+                        max={maxDateStr}
+                        onClick={(e) => {
+                          e.stopPropagation();
+                          triggerDatePicker(depDateInputRef);
+                        }}
+                        onChange={(e) => {
+                          const val = e.target.value;
+                          if (!val) return;
+                          if (val < todayStr) {
+                            setErrorMsg(`Departure date cannot be in the past (${val}).`);
+                            return;
+                          }
+                          setErrorMsg('');
+                          setDepartureDate(val);
+                          if (tripType === 'ROUND_TRIP' && returnDate && returnDate < val) {
+                            setReturnDate(val);
+                          }
+                        }}
+                        className="bg-transparent font-medium border-none outline-none focus:ring-0 text-xs text-foreground cursor-pointer w-full p-0 [color-scheme:light] dark:[color-scheme:dark] [&::-webkit-calendar-picker-indicator]:cursor-pointer"
+                      />
+                    </div>
+                  </div>
+
+                  {/* Return Date Field (Shown when Round Trip is selected) */}
+                  {tripType === 'ROUND_TRIP' && (
+                    <div
+                      onClick={() => triggerDatePicker(retDateInputRef)}
+                      className="md:col-span-3 lg:col-span-2 bg-secondary/70 hover:bg-secondary rounded-xl p-3 border border-border hover:border-[#0066FF] dark:hover:border-[#3B82F6] transition-all cursor-pointer select-none"
+                    >
+                      <label className="block text-[11px] font-semibold text-muted-foreground uppercase tracking-wider cursor-pointer" htmlFor="ret-date">
+                        Return Date
+                      </label>
+                      <div className="flex items-center gap-1.5 mt-1 text-xs font-bold text-foreground">
+                        <Calendar className="w-4 h-4 text-[#0066FF] dark:text-[#3B82F6] shrink-0 pointer-events-none" />
+                        <input
+                          ref={retDateInputRef}
+                          id="ret-date"
+                          type="date"
+                          value={returnDate || departureDate}
+                          min={departureDate || todayStr}
+                          max={maxDateStr}
+                          onClick={(e) => {
+                            e.stopPropagation();
+                            triggerDatePicker(retDateInputRef);
+                          }}
+                          onChange={(e) => {
+                            const val = e.target.value;
+                            if (!val) return;
+                            if (val < (departureDate || todayStr)) {
+                              setErrorMsg('Return date cannot be earlier than departure date.');
+                              return;
+                            }
+                            setErrorMsg('');
+                            setReturnDate(val);
+                          }}
+                          className="bg-transparent font-medium border-none outline-none focus:ring-0 text-xs text-foreground cursor-pointer w-full p-0 [color-scheme:light] dark:[color-scheme:dark] [&::-webkit-calendar-picker-indicator]:cursor-pointer"
+                        />
+                      </div>
+                    </div>
+                  )}
+
+                  {/* Travellers & Cabin Class Dropdown */}
+                  <div
+                    className={`relative ${
+                      tripType === 'ROUND_TRIP' ? 'md:col-span-4 lg:col-span-2' : 'md:col-span-2'
+                    }`}
+                    ref={paxRef}
+                  >
+                    <div
+                      onClick={() => setIsPaxDropdownOpen(!isPaxDropdownOpen)}
+                      className="bg-secondary/70 hover:bg-secondary rounded-xl p-3 border border-border hover:border-[#0066FF] dark:hover:border-[#3B82F6] transition-all cursor-pointer"
+                    >
+                      <label className="block text-[11px] font-semibold text-muted-foreground uppercase tracking-wider">
+                        Traveller &amp; Class
+                      </label>
+                      <div className="flex items-center gap-1.5 mt-1 text-xs font-bold text-foreground truncate">
+                        <Users className="w-4 h-4 text-[#0066FF] dark:text-[#3B82F6] shrink-0" />
+                        <span className="truncate">{totalTravellersCount} Traveller, {cabinSummaryLabel}</span>
+                      </div>
+                    </div>
+
+                    {isPaxDropdownOpen && (
+                      <div className="absolute right-0 top-full mt-2 w-72 bg-card border border-border rounded-2xl shadow-xl p-4 z-40 animate-fadeIn">
+                        <div className="space-y-3 pb-3 border-b border-border">
+                          <div className="flex items-center justify-between">
+                            <div>
+                              <p className="text-xs font-bold text-foreground">Adults</p>
+                              <p className="text-[10px] text-muted-foreground">Age 12+ years</p>
+                            </div>
+                            <div className="flex items-center gap-2">
+                              <button
+                                type="button"
+                                onClick={() => setPaxCounts(p => ({ ...p, adults: Math.max(1, p.adults - 1) }))}
+                                className="w-7 h-7 rounded-full bg-secondary flex items-center justify-center font-bold text-sm hover:opacity-80 cursor-pointer"
+                              >
+                                -
+                              </button>
+                              <span className="w-5 text-center text-xs font-bold">{paxCounts.adults}</span>
+                              <button
+                                type="button"
+                                onClick={() => setPaxCounts(p => ({ ...p, adults: Math.min(9, p.adults + 1) }))}
+                                className="w-7 h-7 rounded-full bg-secondary flex items-center justify-center font-bold text-sm hover:opacity-80 cursor-pointer"
+                              >
+                                +
+                              </button>
+                            </div>
+                          </div>
+
+                          <div className="flex items-center justify-between">
+                            <div>
+                              <p className="text-xs font-bold text-foreground">Children</p>
+                              <p className="text-[10px] text-muted-foreground">Age 2-11 years</p>
+                            </div>
+                            <div className="flex items-center gap-2">
+                              <button
+                                type="button"
+                                onClick={() => setPaxCounts(p => ({ ...p, children: Math.max(0, p.children - 1) }))}
+                                className="w-7 h-7 rounded-full bg-secondary flex items-center justify-center font-bold text-sm hover:opacity-80 cursor-pointer"
+                              >
+                                -
+                              </button>
+                              <span className="w-5 text-center text-xs font-bold">{paxCounts.children}</span>
+                              <button
+                                type="button"
+                                onClick={() => setPaxCounts(p => ({ ...p, children: Math.min(6, p.children + 1) }))}
+                                className="w-7 h-7 rounded-full bg-secondary flex items-center justify-center font-bold text-sm hover:opacity-80 cursor-pointer"
+                              >
+                                +
+                              </button>
+                            </div>
+                          </div>
+
+                          <div className="flex items-center justify-between">
+                            <div>
+                              <p className="text-xs font-bold text-foreground">Infants</p>
+                              <p className="text-[10px] text-muted-foreground">Under 2 years (lap)</p>
+                            </div>
+                            <div className="flex items-center gap-2">
+                              <button
+                                type="button"
+                                onClick={() => setPaxCounts(p => ({ ...p, infants: Math.max(0, p.infants - 1) }))}
+                                className="w-7 h-7 rounded-full bg-secondary flex items-center justify-center font-bold text-sm hover:opacity-80 cursor-pointer"
+                              >
+                                -
+                              </button>
+                              <span className="w-5 text-center text-xs font-bold">{paxCounts.infants}</span>
+                              <button
+                                type="button"
+                                onClick={() => setPaxCounts(p => ({ ...p, infants: Math.min(p.adults, p.infants + 1) }))}
+                                className="w-7 h-7 rounded-full bg-secondary flex items-center justify-center font-bold text-sm hover:opacity-80 cursor-pointer"
+                              >
+                                +
+                              </button>
+                            </div>
+                          </div>
+                        </div>
+
+                        <div className="pt-3">
+                          <label className="block text-[11px] font-semibold text-muted-foreground mb-1.5 uppercase">
+                            Cabin Class
+                          </label>
+                          <div className="grid grid-cols-2 gap-1.5">
+                            {['ECONOMY', 'PREMIUM_ECONOMY', 'BUSINESS', 'FIRST'].map(cClass => (
+                              <button
+                                key={cClass}
+                                type="button"
+                                onClick={() => setCabinClass(cClass)}
+                                className={`px-2 py-1.5 rounded-lg text-[11px] font-semibold transition cursor-pointer ${
+                                  cabinClass === cClass
+                                    ? 'bg-[#0066FF] dark:bg-[#3B82F6] text-white'
+                                    : 'bg-secondary text-foreground'
+                                }`}
+                              >
+                                {cClass.replace('_', ' ')}
+                              </button>
+                            ))}
+                          </div>
+                        </div>
+                      </div>
+                    )}
+                  </div>
+
+                  {/* Update Search CTA */}
+                  <div className={`${tripType === 'ROUND_TRIP' ? 'md:col-span-2 lg:col-span-1' : 'md:col-span-1'}`}>
+                    <Button
+                      type="submit"
+                      disabled={loading}
+                      className="w-full min-h-[56px] bg-[#0066FF] hover:bg-[#0052CC] dark:bg-[#3B82F6] dark:hover:bg-[#2563EB] text-white dark:text-white rounded-xl"
+                      title="Update Search"
+                    >
+                      {loading ? (
+                        <span className="inline-block w-5 h-5 border-2 border-white border-t-transparent rounded-full animate-spin" />
+                      ) : (
+                        <Search className="w-5 h-5" />
+                      )}
+                    </Button>
+                  </div>
+                </div>
+
+                {/* Synced Special Fare Chips */}
+                <div className="pt-3 border-t border-border flex flex-wrap items-center gap-2">
+                  <span className="inline-flex items-center gap-1 text-xs font-bold text-foreground mr-1">
+                    <Tag className="w-3.5 h-3.5 text-[#0066FF] dark:text-[#3B82F6]" />
+                    <span>Special Fare:</span>
+                  </span>
+                  {SPECIAL_FARES.map(fare => {
+                    const isSelected = specialFare === fare.id;
+                    return (
+                      <button
+                        key={fare.id}
+                        type="button"
+                        onClick={() => {
+                          setSpecialFare(fare.id);
+                          updateQueryParams(departureDate, returnDate, tripType, fare.id);
+                        }}
+                        className={`px-3 py-1.5 rounded-xl border text-left transition-all cursor-pointer ${
+                          isSelected
+                            ? 'border-[#0066FF] dark:border-[#3B82F6] bg-[#0066FF]/10 dark:bg-[#3B82F6]/15 text-[#0066FF] dark:text-[#60A5FA] font-bold'
+                            : 'border-border bg-card text-foreground hover:bg-secondary/60 font-medium'
+                        }`}
+                      >
+                        <span className="text-xs block leading-tight">{fare.label}</span>
+                        <span className="text-[10px] text-muted-foreground block leading-tight">{fare.note}</span>
+                      </button>
+                    );
+                  })}
+                </div>
+              </form>
+          </Card>
+        )}
 
         {/* Global Error Banner */}
         {errorMsg && (
           <div className="mb-6 p-4 rounded-xl bg-amber-50 dark:bg-amber-950/40 border border-amber-300 dark:border-amber-800 text-amber-900 dark:text-amber-200 flex items-center justify-between gap-3 text-xs font-semibold animate-fadeIn shadow-xs">
             <div className="flex items-center gap-2.5">
-              <span className="material-symbols-outlined text-[20px] text-amber-600 dark:text-amber-400 flex-shrink-0">
-                error
-              </span>
+              <AlertCircle className="w-5 h-5 text-amber-600 dark:text-amber-400 shrink-0" />
               <span>{errorMsg}</span>
             </div>
-            <button 
-              type="button" 
-              onClick={() => setErrorMsg('')} 
+            <button
+              type="button"
+              onClick={() => setErrorMsg('')}
               className="p-1 hover:bg-amber-200/50 dark:hover:bg-amber-800/50 rounded cursor-pointer"
               title="Dismiss"
             >
-              <span className="material-symbols-outlined text-[16px]">close</span>
+              <X className="w-4 h-4" />
             </button>
           </div>
         )}
 
         {/* ──────────────────────────────────────────────────────────
-           COMPREHENSIVE DATE FARE STRIP (Horizontal Flexible Dates)
+           COMPREHENSIVE DATE FARE STRIP (Anchored to lowestPriceFound)
            ────────────────────────────────────────────────────────── */}
-        <section className="mb-8">
-          <div className="flex items-center justify-between mb-2">
-            <h2 className="text-sm font-semibold text-[#1b1c1c] dark:text-white flex items-center gap-1.5">
-              <span className="material-symbols-outlined text-[#005cab] dark:text-blue-400 text-[20px]">
-                payments
-              </span>
-              Lowest Fares for Flexible Dates
+        <section className="mb-8 mt-2">
+          <div className="flex flex-wrap items-center justify-between gap-2 mb-2.5">
+            <h2 className="text-sm font-semibold text-foreground flex items-center gap-1.5">
+              <BadgePercent className="w-4 h-4 text-[#0066FF] dark:text-[#3B82F6]" />
+              <span>Lowest Fares for Flexible Dates</span>
             </h2>
-            <span className="text-xs text-[#566476] dark:text-slate-400 font-semibold">
-              Prices in INR (₹)
+            <span className="text-xs text-muted-foreground font-semibold">
+              From ₹{lowestPriceFound.toLocaleString('en-IN')} &bull; Prices in INR (₹)
             </span>
           </div>
 
-          <div className="flex items-center space-x-2.5 overflow-x-auto no-scrollbar py-1">
+          <div className="flex items-center space-x-2.5 overflow-x-auto no-scrollbar py-2">
             {flexibleDates.map((item) => (
               <button
                 key={item.iso}
@@ -1480,48 +1785,52 @@ export default function FlightItineraryPage() {
                   if (item.isPast || item.isFutureExceeded) return;
                   handleSelectFlexibleDate(item.iso);
                 }}
-                className={`flex-shrink-0 min-w-[136px] p-3 text-center rounded-xl border transition-all relative select-none ${
+                className={`flex-shrink-0 min-w-[140px] p-3 text-center rounded-xl border transition-all relative select-none ${
                   item.isPast || item.isFutureExceeded
-                    ? 'border-dashed border-slate-300 dark:border-slate-800 bg-slate-100/60 dark:bg-slate-900/40 opacity-40 cursor-not-allowed'
+                    ? 'border-dashed border-border bg-muted/50 opacity-45 cursor-not-allowed'
                     : item.isSelected
-                      ? 'border-2 border-[#005cab] bg-[#F2F8FF] dark:bg-slate-800 ring-1 ring-[#005cab] shadow-sm cursor-pointer'
-                      : item.isLowest
-                        ? 'border-[#00A698] bg-white dark:bg-slate-900 hover:border-[#00A698] cursor-pointer'
-                        : 'border-[#E6E6E6] dark:border-slate-800 bg-white dark:bg-slate-900 hover:border-[#005cab] cursor-pointer'
+                      ? 'border-2 border-[#0066FF] dark:border-[#3B82F6] bg-[#0066FF]/10 dark:bg-[#3B82F6]/15 ring-1 ring-[#0066FF]/30 dark:ring-[#3B82F6]/30 shadow-xs cursor-pointer'
+                      : 'border-border bg-card hover:border-[#0066FF] dark:hover:border-[#3B82F6] cursor-pointer'
                 }`}
               >
                 {item.isPast ? (
-                  <div className="inline-block px-1.5 py-0.5 rounded bg-slate-300 dark:bg-slate-700 text-slate-600 dark:text-slate-300 text-[9px] font-bold mb-1 tracking-wider uppercase">
-                    PAST DATE
+                  <div className="inline-block px-1.5 py-0.5 rounded bg-muted text-muted-foreground text-[9px] font-bold mb-1 tracking-wider uppercase">
+                    Past Date
                   </div>
                 ) : item.isSelected ? (
-                  <div className="inline-block px-1.5 py-0.5 rounded bg-[#005cab] text-white text-[9px] font-bold mb-1 tracking-wider">
-                    SELECTED
+                  <div className="inline-block px-1.5 py-0.5 rounded bg-[#0066FF] dark:bg-[#3B82F6] text-white text-[9px] font-bold mb-1 tracking-wider uppercase">
+                    Selected
                   </div>
                 ) : item.isLowest ? (
-                  <span className="absolute -top-2 left-1/2 -translate-x-1/2 px-1.5 py-0.5 rounded-full bg-[#00A698] text-white text-[9px] font-bold uppercase tracking-wider">
+                  <span className="absolute -top-2 left-1/2 -translate-x-1/2 px-2 py-0.5 rounded-full bg-emerald-600 text-white text-[9px] font-bold uppercase tracking-wider shadow-2xs">
                     Lowest
                   </span>
                 ) : null}
-                <span className={`block text-xs ${
-                  item.isPast
-                    ? 'text-slate-400 dark:text-slate-500 line-through'
-                    : item.isSelected 
-                      ? 'text-[#005cab] dark:text-blue-400 font-bold' 
-                      : 'text-[#404754] dark:text-slate-400'
-                }`}>
+
+                <span
+                  className={`block text-xs ${
+                    item.isPast
+                      ? 'text-muted-foreground line-through'
+                      : item.isSelected
+                        ? 'text-[#0066FF] dark:text-[#60A5FA] font-bold'
+                        : 'text-muted-foreground font-medium'
+                  }`}
+                >
                   {item.label}
                 </span>
-                <span className={`block text-base font-bold mt-1 ${
-                  item.isPast
-                    ? 'text-slate-400 dark:text-slate-500 text-sm'
-                    : item.isSelected
-                      ? 'text-[#005cab] dark:text-blue-400 text-lg'
-                      : item.isLowest
-                        ? 'text-[#00A698]'
-                        : 'text-[#1b1c1c] dark:text-white'
-                }`}>
-                  {item.isPast ? 'Unavailable' : `₹${item.fare.toLocaleString('en-IN')}`}
+
+                <span
+                  className={`block font-bold mt-1 ${
+                    item.isPast
+                      ? 'text-muted-foreground text-xs'
+                      : item.isSelected
+                        ? 'text-[#0066FF] dark:text-[#60A5FA] text-base'
+                        : item.isLowest
+                          ? 'text-emerald-600 dark:text-emerald-400 text-sm'
+                          : 'text-foreground text-sm'
+                  }`}
+                >
+                  {item.isPast ? 'Unavailable' : `From ₹${item.fare.toLocaleString('en-IN')}`}
                 </span>
               </button>
             ))}
@@ -1532,20 +1841,20 @@ export default function FlightItineraryPage() {
            3. 2-COLUMN SEARCH RESULTS LAYOUT (Filters + Listings)
            ────────────────────────────────────────────────────────── */}
         <div className="grid grid-cols-1 lg:grid-cols-12 gap-8 items-start">
-          
+
           {/* ==============================================================
-             LEFT FILTER SIDEBAR (Sticky Desktop Filters)
+             LEFT FILTER SIDEBAR (Watermelon Card)
              ============================================================== */}
-          <aside className="lg:col-span-3 space-y-6 bg-white dark:bg-slate-900 border border-[#E6E6E6] dark:border-slate-800 rounded-2xl p-5 shadow-xs">
-            
-            <div className="flex items-center justify-between pb-3 border-b border-[#E6E6E6] dark:border-slate-800">
-              <span className="text-lg font-bold text-[#1b1c1c] dark:text-white">
+          <Card className="lg:col-span-3 p-5 border-border bg-card space-y-6">
+
+            <div className="flex items-center justify-between pb-3 border-b border-border">
+              <span className="text-base font-bold text-foreground">
                 Filters
               </span>
-              <button 
-                type="button" 
+              <button
+                type="button"
                 onClick={handleClearFilters}
-                className="text-[#005cab] dark:text-blue-400 text-xs font-semibold hover:underline cursor-pointer"
+                className="text-[#0066FF] dark:text-[#3B82F6] text-xs font-semibold hover:underline cursor-pointer"
               >
                 Clear All
               </button>
@@ -1553,183 +1862,141 @@ export default function FlightItineraryPage() {
 
             {/* Filter: Stops */}
             <div>
-              <h3 className="text-xs font-bold text-[#1b1c1c] dark:text-white uppercase tracking-wider mb-3">
+              <h3 className="text-xs font-bold text-foreground uppercase tracking-wider mb-3">
                 Stops From {origin}
               </h3>
               <div className="space-y-2.5">
                 <label className="flex items-center justify-between cursor-pointer group">
                   <span className="flex items-center gap-2">
-                    <input 
-                      type="checkbox" 
+                    <input
+                      type="checkbox"
                       checked={filterStops.direct}
                       onChange={(e) => setFilterStops(p => ({ ...p, direct: e.target.checked }))}
-                      className="rounded text-[#005cab] focus:ring-[#005cab] h-4 w-4 border-slate-300 dark:border-slate-700"
+                      className="rounded accent-[#0066FF] dark:accent-[#3B82F6] h-4 w-4 border-border cursor-pointer"
                     />
-                    <span className="text-xs text-[#1b1c1c] dark:text-slate-300 group-hover:text-[#005cab] transition-colors">
+                    <span className="text-xs text-foreground group-hover:text-[#0066FF] dark:group-hover:text-[#3B82F6] transition-colors">
                       Non-Stop (Direct)
                     </span>
                   </span>
-                  <span className="text-xs font-semibold text-[#566476] dark:text-slate-400">
+                  <span className="text-xs font-semibold text-muted-foreground">
                     {stopsMinFares.direct ? `₹${stopsMinFares.direct.toLocaleString('en-IN')}` : '—'}
                   </span>
                 </label>
 
                 <label className="flex items-center justify-between cursor-pointer group">
                   <span className="flex items-center gap-2">
-                    <input 
-                      type="checkbox" 
+                    <input
+                      type="checkbox"
                       checked={filterStops.oneStop}
                       onChange={(e) => setFilterStops(p => ({ ...p, oneStop: e.target.checked }))}
-                      className="rounded text-[#005cab] focus:ring-[#005cab] h-4 w-4 border-slate-300 dark:border-slate-700"
+                      className="rounded accent-[#0066FF] dark:accent-[#3B82F6] h-4 w-4 border-border cursor-pointer"
                     />
-                    <span className="text-xs text-[#1b1c1c] dark:text-slate-300 group-hover:text-[#005cab] transition-colors">
+                    <span className="text-xs text-foreground group-hover:text-[#0066FF] dark:group-hover:text-[#3B82F6] transition-colors">
                       1 Stop
                     </span>
                   </span>
-                  <span className="text-xs font-semibold text-[#566476] dark:text-slate-400">
+                  <span className="text-xs font-semibold text-muted-foreground">
                     {stopsMinFares.oneStop ? `₹${stopsMinFares.oneStop.toLocaleString('en-IN')}` : '—'}
                   </span>
                 </label>
 
                 <label className="flex items-center justify-between cursor-pointer group">
                   <span className="flex items-center gap-2">
-                    <input 
-                      type="checkbox" 
+                    <input
+                      type="checkbox"
                       checked={filterStops.twoPlus}
                       onChange={(e) => setFilterStops(p => ({ ...p, twoPlus: e.target.checked }))}
-                      className="rounded text-[#005cab] focus:ring-[#005cab] h-4 w-4 border-slate-300 dark:border-slate-700"
+                      className="rounded accent-[#0066FF] dark:accent-[#3B82F6] h-4 w-4 border-border cursor-pointer"
                     />
-                    <span className="text-xs text-[#1b1c1c] dark:text-slate-300 group-hover:text-[#005cab] transition-colors">
+                    <span className="text-xs text-foreground group-hover:text-[#0066FF] dark:group-hover:text-[#3B82F6] transition-colors">
                       2+ Stops
                     </span>
                   </span>
-                  <span className="text-xs font-semibold text-[#566476] dark:text-slate-400">
+                  <span className="text-xs font-semibold text-muted-foreground">
                     {stopsMinFares.twoPlus ? `₹${stopsMinFares.twoPlus.toLocaleString('en-IN')}` : '—'}
                   </span>
                 </label>
               </div>
             </div>
 
-            <hr className="border-[#E6E6E6] dark:border-slate-800" />
+            <hr className="border-border" />
 
             {/* Filter: Max Price Slider */}
             <div>
               <div className="flex items-center justify-between mb-2">
-                <h3 className="text-xs font-bold text-[#1b1c1c] dark:text-white uppercase tracking-wider">
+                <h3 className="text-xs font-bold text-foreground uppercase tracking-wider">
                   Max Price
                 </h3>
-                <span className="text-xs font-bold text-[#005cab] dark:text-blue-400">
+                <span className="text-xs font-bold text-[#0066FF] dark:text-[#3B82F6]">
                   ₹{maxPriceFilter.toLocaleString('en-IN')}
                 </span>
               </div>
-              <input 
+              <input
                 type="range"
                 min={priceBounds.min}
                 max={priceBounds.max}
                 step={250}
                 value={maxPriceFilter}
                 onChange={(e) => setMaxPriceFilter(Number(e.target.value))}
-                className="w-full accent-[#005cab] h-2 bg-[#f5f3f3] dark:bg-slate-800 rounded-lg cursor-pointer"
+                className="w-full accent-[#0066FF] dark:accent-[#3B82F6] h-2 bg-secondary rounded-lg cursor-pointer"
               />
-              <div className="flex justify-between text-[11px] text-[#566476] dark:text-slate-400 mt-1">
+              <div className="flex justify-between text-[11px] text-muted-foreground mt-1">
                 <span>₹{priceBounds.min.toLocaleString('en-IN')}</span>
                 <span>₹{priceBounds.max.toLocaleString('en-IN')}</span>
               </div>
             </div>
 
-            <hr className="border-[#E6E6E6] dark:border-slate-800" />
+            <hr className="border-border" />
 
             {/* Filter: Departure Time Slots */}
             <div>
-              <h3 className="text-xs font-bold text-[#1b1c1c] dark:text-white uppercase tracking-wider mb-3">
+              <h3 className="text-xs font-bold text-foreground uppercase tracking-wider mb-3">
                 Departure from {origin}
               </h3>
               <div className="grid grid-cols-2 gap-2">
-                
-                {/* Early Morning */}
-                <button
-                  type="button"
-                  onClick={() => setSelectedTimeSlots(p => ({ ...p, earlyMorning: !p.earlyMorning }))}
-                  className={`p-2.5 rounded-xl text-left transition flex flex-col cursor-pointer ${
-                    selectedTimeSlots.earlyMorning
-                      ? 'border-2 border-[#005cab] bg-[#F2F8FF] dark:bg-slate-800'
-                      : 'border border-[#E6E6E6] dark:border-slate-800 hover:border-[#005cab]'
-                  }`}
-                >
-                  <span className="material-symbols-outlined text-[18px] text-[#005cab] dark:text-blue-400">
-                    wb_twilight
-                  </span>
-                  <span className="text-xs font-semibold mt-1">Early Morning</span>
-                  <span className="text-[10px] text-[#566476] dark:text-slate-400">00:00 - 06:00</span>
-                </button>
-
-                {/* Morning */}
-                <button
-                  type="button"
-                  onClick={() => setSelectedTimeSlots(p => ({ ...p, morning: !p.morning }))}
-                  className={`p-2.5 rounded-xl text-left transition flex flex-col cursor-pointer ${
-                    selectedTimeSlots.morning
-                      ? 'border-2 border-[#005cab] bg-[#F2F8FF] dark:bg-slate-800'
-                      : 'border border-[#E6E6E6] dark:border-slate-800 hover:border-[#005cab]'
-                  }`}
-                >
-                  <span className="material-symbols-outlined text-[18px] text-[#005cab] dark:text-blue-400">
-                    wb_sunny
-                  </span>
-                  <span className="text-xs font-semibold mt-1">Morning</span>
-                  <span className="text-[10px] text-[#566476] dark:text-slate-400">06:00 - 12:00</span>
-                </button>
-
-                {/* Afternoon */}
-                <button
-                  type="button"
-                  onClick={() => setSelectedTimeSlots(p => ({ ...p, afternoon: !p.afternoon }))}
-                  className={`p-2.5 rounded-xl text-left transition flex flex-col cursor-pointer ${
-                    selectedTimeSlots.afternoon
-                      ? 'border-2 border-[#005cab] bg-[#F2F8FF] dark:bg-slate-800'
-                      : 'border border-[#E6E6E6] dark:border-slate-800 hover:border-[#005cab]'
-                  }`}
-                >
-                  <span className="material-symbols-outlined text-[18px] text-[#005cab] dark:text-blue-400">
-                    light_mode
-                  </span>
-                  <span className="text-xs font-semibold mt-1">Afternoon</span>
-                  <span className="text-[10px] text-[#566476] dark:text-slate-400">12:00 - 18:00</span>
-                </button>
-
-                {/* Evening */}
-                <button
-                  type="button"
-                  onClick={() => setSelectedTimeSlots(p => ({ ...p, evening: !p.evening }))}
-                  className={`p-2.5 rounded-xl text-left transition flex flex-col cursor-pointer ${
-                    selectedTimeSlots.evening
-                      ? 'border-2 border-[#005cab] bg-[#F2F8FF] dark:bg-slate-800'
-                      : 'border border-[#E6E6E6] dark:border-slate-800 hover:border-[#005cab]'
-                  }`}
-                >
-                  <span className="material-symbols-outlined text-[18px] text-[#005cab] dark:text-blue-400">
-                    bedtime
-                  </span>
-                  <span className="text-xs font-semibold mt-1">Evening</span>
-                  <span className="text-[10px] text-[#566476] dark:text-slate-400">18:00 - 24:00</span>
-                </button>
-
+                {[
+                  { key: 'earlyMorning', label: 'Early Morning', time: '00:00 - 06:00', Icon: Sunrise },
+                  { key: 'morning', label: 'Morning', time: '06:00 - 12:00', Icon: Sun },
+                  { key: 'afternoon', label: 'Afternoon', time: '12:00 - 18:00', Icon: Sunset },
+                  { key: 'evening', label: 'Evening', time: '18:00 - 24:00', Icon: Moon }
+                ].map(slot => {
+                  const active = selectedTimeSlots[slot.key];
+                  const IconComp = slot.Icon;
+                  return (
+                    <button
+                      key={slot.key}
+                      type="button"
+                      onClick={() => setSelectedTimeSlots(p => ({ ...p, [slot.key]: !p[slot.key] }))}
+                      className={`p-2.5 rounded-xl text-left transition flex flex-col cursor-pointer border ${
+                        active
+                          ? 'border-[#0066FF] dark:border-[#3B82F6] bg-[#0066FF]/10 dark:bg-[#3B82F6]/15 ring-1 ring-[#0066FF]/25'
+                          : 'border-border bg-card hover:border-[#0066FF] dark:hover:border-[#3B82F6]'
+                      }`}
+                    >
+                      <IconComp className={`w-4 h-4 ${active ? 'text-[#0066FF] dark:text-[#60A5FA]' : 'text-muted-foreground'}`} />
+                      <span className={`text-xs font-semibold mt-1.5 ${active ? 'text-[#0066FF] dark:text-[#60A5FA]' : 'text-foreground'}`}>
+                        {slot.label}
+                      </span>
+                      <span className="text-[10px] text-muted-foreground">{slot.time}</span>
+                    </button>
+                  );
+                })}
               </div>
             </div>
 
-            <hr className="border-[#E6E6E6] dark:border-slate-800" />
+            <hr className="border-border" />
 
             {/* Filter: Airlines */}
             <div>
               <div className="flex items-center justify-between mb-3">
-                <h3 className="text-xs font-bold text-[#1b1c1c] dark:text-white uppercase tracking-wider">
+                <h3 className="text-xs font-bold text-foreground uppercase tracking-wider">
                   Airlines
                 </h3>
                 {selectedAirlineCodes.length > 0 && (
                   <button
                     type="button"
                     onClick={() => setSelectedAirlineCodes([])}
-                    className="text-[11px] text-[#005cab] dark:text-blue-400 hover:underline font-semibold cursor-pointer"
+                    className="text-[11px] text-[#0066FF] dark:text-[#3B82F6] hover:underline font-semibold cursor-pointer"
                   >
                     Reset
                   </button>
@@ -1740,25 +2007,25 @@ export default function FlightItineraryPage() {
                   const isChecked = selectedAirlineCodes.length === 0 || selectedAirlineCodes.includes(airline.code);
                   return (
                     <div key={airline.code} className="flex items-center justify-between group py-0.5">
-                      <label className="flex items-center gap-2 cursor-pointer flex-1">
-                        <input 
-                          type="checkbox" 
+                      <label className="flex items-center gap-2 cursor-pointer flex-1 min-w-0">
+                        <input
+                          type="checkbox"
                           checked={isChecked}
                           onChange={() => handleToggleAirline(airline.code)}
-                          className="rounded text-[#005cab] focus:ring-[#005cab] h-4 w-4 border-slate-300 dark:border-slate-700 cursor-pointer"
+                          className="rounded accent-[#0066FF] dark:accent-[#3B82F6] h-4 w-4 border-border cursor-pointer"
                         />
-                        <span className="text-xs text-[#1b1c1c] dark:text-slate-300 group-hover:text-[#005cab] transition-colors font-medium">
+                        <span className="text-xs text-foreground group-hover:text-[#0066FF] dark:group-hover:text-[#3B82F6] transition-colors font-medium truncate">
                           {airline.name}
                         </span>
                       </label>
-                      <div className="flex items-center gap-2">
-                        <span className="text-xs font-semibold text-[#566476] dark:text-slate-400">
-                          From ₹{airline.minFare.toLocaleString('en-IN')}
+                      <div className="flex items-center gap-2 shrink-0">
+                        <span className="text-xs font-semibold text-muted-foreground">
+                          ₹{airline.minFare.toLocaleString('en-IN')}
                         </span>
                         <button
                           type="button"
                           onClick={() => handleSelectOnlyAirline(airline.code)}
-                          className="text-[10px] font-bold uppercase tracking-wider text-[#005cab] dark:text-blue-400 hover:underline px-1.5 py-0.5 rounded bg-blue-50 dark:bg-blue-950/60 hover:bg-blue-100 cursor-pointer transition-colors"
+                          className="text-[10px] font-bold uppercase tracking-wider text-[#0066FF] dark:text-[#60A5FA] px-1.5 py-0.5 rounded bg-[#0066FF]/10 dark:bg-[#3B82F6]/15 hover:bg-[#0066FF]/20 cursor-pointer transition-colors"
                           title={`Show ${airline.name} flights only`}
                         >
                           Only
@@ -1770,143 +2037,190 @@ export default function FlightItineraryPage() {
               </div>
             </div>
 
-            <hr className="border-[#E6E6E6] dark:border-slate-800" />
+            <hr className="border-border" />
 
             {/* Filter: Flight Features */}
             <div>
-              <h3 className="text-xs font-bold text-[#1b1c1c] dark:text-white uppercase tracking-wider mb-3">
+              <h3 className="text-xs font-bold text-foreground uppercase tracking-wider mb-3">
                 Flight Features
               </h3>
               <div className="space-y-2.5">
                 <label className="flex items-center gap-2 cursor-pointer">
-                  <input 
+                  <input
                     type="checkbox"
                     checked={featuresFilter.freeMeal}
                     onChange={(e) => setFeaturesFilter(p => ({ ...p, freeMeal: e.target.checked }))}
-                    className="rounded text-[#005cab] focus:ring-[#005cab] h-4 w-4 border-slate-300 dark:border-slate-700"
+                    className="rounded accent-[#0066FF] dark:accent-[#3B82F6] h-4 w-4 border-border cursor-pointer"
                   />
-                  <span className="text-xs text-[#1b1c1c] dark:text-slate-300">Free In-Flight Meal</span>
+                  <span className="text-xs text-foreground">Free In-Flight Meal</span>
                 </label>
                 <label className="flex items-center gap-2 cursor-pointer">
-                  <input 
+                  <input
                     type="checkbox"
                     checked={featuresFilter.baggage}
                     onChange={(e) => setFeaturesFilter(p => ({ ...p, baggage: e.target.checked }))}
-                    className="rounded text-[#005cab] focus:ring-[#005cab] h-4 w-4 border-slate-300 dark:border-slate-700"
+                    className="rounded accent-[#0066FF] dark:accent-[#3B82F6] h-4 w-4 border-border cursor-pointer"
                   />
-                  <span className="text-xs text-[#1b1c1c] dark:text-slate-300">Check-in Baggage Included</span>
+                  <span className="text-xs text-foreground">Check-in Baggage Included</span>
                 </label>
                 <label className="flex items-center gap-2 cursor-pointer">
-                  <input 
+                  <input
                     type="checkbox"
                     checked={featuresFilter.wifi}
                     onChange={(e) => setFeaturesFilter(p => ({ ...p, wifi: e.target.checked }))}
-                    className="rounded text-[#005cab] focus:ring-[#005cab] h-4 w-4 border-slate-300 dark:border-slate-700"
+                    className="rounded accent-[#0066FF] dark:accent-[#3B82F6] h-4 w-4 border-border cursor-pointer"
                   />
-                  <span className="text-xs text-[#1b1c1c] dark:text-slate-300">Wi-Fi on Board</span>
+                  <span className="text-xs text-foreground">Wi-Fi on Board</span>
                 </label>
               </div>
             </div>
 
-          </aside>
+          </Card>
 
           {/* ==============================================================
              RIGHT FLIGHT LISTINGS (Sorting Header + Flight Cards)
              ============================================================== */}
           <section className="lg:col-span-9 space-y-4">
-            
-            {/* Sorting Tabs Header */}
-            <div className="bg-white dark:bg-slate-900 border border-[#E6E6E6] dark:border-slate-800 rounded-2xl p-2 flex flex-wrap items-center justify-between gap-2 shadow-xs">
-              
+
+            {/* Round-Trip Departure / Return Step Selector */}
+            {tripType === 'ROUND_TRIP' && legItineraries.length >= 2 && (
+              <Card className="bg-card border-border rounded-2xl p-3">
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
+                  {[
+                    {
+                      idx: 0,
+                      label: 'Departure Flight',
+                      route: `${origin} → ${destination}`,
+                      date: formatStripDate(departureDate),
+                      selected: selectedOutboundFlight
+                    },
+                    {
+                      idx: 1,
+                      label: 'Return Flight',
+                      route: `${destination} → ${origin}`,
+                      date: formatStripDate(returnDate || departureDate),
+                      selected: selectedReturnFlight
+                    }
+                  ].map((step) => {
+                    const isActive = activeLegIndex === step.idx;
+                    return (
+                      <button
+                        key={step.idx}
+                        type="button"
+                        onClick={() => {
+                          setActiveLegIndex(step.idx);
+                          setCurrentPage(1);
+                        }}
+                        className={`text-left p-3 rounded-xl border transition-all cursor-pointer flex items-center justify-between gap-3 ${
+                          isActive
+                            ? 'bg-[#0066FF]/10 dark:bg-[#3B82F6]/15 border-[#0066FF] dark:border-[#3B82F6]'
+                            : 'bg-secondary/50 border-border hover:bg-secondary'
+                        }`}
+                      >
+                        <div className="min-w-0">
+                          <div className="flex items-center gap-1.5 text-[11px] font-bold uppercase tracking-wider text-muted-foreground">
+                            <span
+                              className={`w-4 h-4 rounded-full flex items-center justify-center text-[10px] ${
+                                step.selected
+                                  ? 'bg-emerald-500 text-white'
+                                  : isActive
+                                  ? 'bg-[#0066FF] dark:bg-[#3B82F6] text-white'
+                                  : 'bg-border text-foreground'
+                              }`}
+                            >
+                              {step.selected ? '✓' : step.idx + 1}
+                            </span>
+                            <span className={isActive ? 'text-[#0066FF] dark:text-[#60A5FA]' : ''}>
+                              {step.label}
+                            </span>
+                          </div>
+                          <div className="text-sm font-extrabold text-foreground mt-1 truncate">
+                            {step.route} &bull; {step.date}
+                          </div>
+                          {step.selected ? (
+                            <div className="text-[11px] text-emerald-600 dark:text-emerald-400 font-semibold truncate mt-0.5">
+                              {step.selected.flightNumber} &bull; {formatTime(step.selected.departureTime)}–{formatTime(step.selected.arrivalTime)}
+                            </div>
+                          ) : (
+                            <div className="text-[11px] text-muted-foreground mt-0.5">
+                              Choose a flight below
+                            </div>
+                          )}
+                        </div>
+                        {step.selected && (
+                          <span className="text-sm font-black text-foreground shrink-0">
+                            ₹{step.selected.pricing.totalFare.toLocaleString('en-IN')}
+                          </span>
+                        )}
+                      </button>
+                    );
+                  })}
+                </div>
+              </Card>
+            )}
+
+            {/* Sorting Tabs Header (Unified Single Brand Accent) */}
+            <Card className="bg-card border-border rounded-2xl p-2 flex flex-wrap items-center justify-between gap-2">
               <div className="flex items-center space-x-1 sm:space-x-2">
-                <button
-                  type="button"
-                  onClick={() => setSortBy('cheapest')}
-                  className={`px-3.5 py-2 rounded-xl text-xs font-bold flex items-center gap-1.5 transition cursor-pointer ${
-                    sortBy === 'cheapest'
-                      ? 'bg-[#005cab] text-white shadow-xs'
-                      : 'text-[#566476] dark:text-slate-300 hover:bg-[#f5f3f3] dark:hover:bg-slate-800'
-                  }`}
-                >
-                  <span className="material-symbols-outlined text-[17px]">verified</span>
-                  <span>Cheapest</span>
-                  <span className="text-[11px] opacity-90 pl-0.5">₹{lowestPriceFound.toLocaleString('en-IN')}</span>
-                </button>
-
-                <button
-                  type="button"
-                  onClick={() => setSortBy('fastest')}
-                  className={`px-3.5 py-2 rounded-xl text-xs font-bold flex items-center gap-1.5 transition cursor-pointer ${
-                    sortBy === 'fastest'
-                      ? 'bg-[#005cab] text-white shadow-xs'
-                      : 'text-[#566476] dark:text-slate-300 hover:bg-[#f5f3f3] dark:hover:bg-slate-800'
-                  }`}
-                >
-                  <span className="material-symbols-outlined text-[17px]">bolt</span>
-                  <span>Fastest</span>
-                  <span className="text-[11px] opacity-90 pl-0.5">{fastestDurationFound}</span>
-                </button>
-
-                <button
-                  type="button"
-                  onClick={() => setSortBy('bestValue')}
-                  className={`px-3.5 py-2 rounded-xl text-xs font-bold flex items-center gap-1.5 transition cursor-pointer ${
-                    sortBy === 'bestValue'
-                      ? 'bg-[#005cab] text-white shadow-xs'
-                      : 'text-[#566476] dark:text-slate-300 hover:bg-[#f5f3f3] dark:hover:bg-slate-800'
-                  }`}
-                >
-                  <span className="material-symbols-outlined text-[17px]">thumb_up</span>
-                  <span>Best Value</span>
-                </button>
-
-                <button
-                  type="button"
-                  onClick={() => setSortBy('earliest')}
-                  className={`hidden sm:flex px-3.5 py-2 rounded-xl text-xs font-bold items-center gap-1.5 transition cursor-pointer ${
-                    sortBy === 'earliest'
-                      ? 'bg-[#005cab] text-white shadow-xs'
-                      : 'text-[#566476] dark:text-slate-300 hover:bg-[#f5f3f3] dark:hover:bg-slate-800'
-                  }`}
-                >
-                  <span className="material-symbols-outlined text-[17px]">schedule</span>
-                  <span>Earliest Departure</span>
-                </button>
+                {[
+                  { id: 'cheapest', label: 'Cheapest', meta: `₹${lowestPriceFound.toLocaleString('en-IN')}`, Icon: ShieldCheck },
+                  { id: 'fastest', label: 'Fastest', meta: fastestDurationFound, Icon: Zap },
+                  { id: 'bestValue', label: 'Best Value', meta: null, Icon: ThumbsUp },
+                  { id: 'earliest', label: 'Earliest Departure', meta: null, Icon: Clock, hideOnMobile: true }
+                ].map(tab => {
+                  const isActive = sortBy === tab.id;
+                  const IconComp = tab.Icon;
+                  return (
+                    <button
+                      key={tab.id}
+                      type="button"
+                      onClick={() => setSortBy(tab.id)}
+                      className={`${tab.hideOnMobile ? 'hidden sm:flex' : 'flex'} px-3.5 py-2 rounded-xl text-xs font-bold items-center gap-1.5 transition cursor-pointer ${
+                        isActive
+                          ? 'bg-[#0066FF] dark:bg-[#3B82F6] text-white shadow-xs'
+                          : 'text-muted-foreground hover:bg-secondary hover:text-foreground'
+                      }`}
+                    >
+                      <IconComp className="w-3.5 h-3.5" />
+                      <span>{tab.label}</span>
+                      {tab.meta && <span className="text-[11px] opacity-90 pl-0.5">{tab.meta}</span>}
+                    </button>
+                  );
+                })}
               </div>
 
-              <div className="text-xs font-medium text-[#566476] dark:text-slate-400 px-3">
-                Showing <strong className="text-[#1b1c1c] dark:text-white font-bold">{filteredFlights.length} flights</strong> found
+              <div className="text-xs font-medium text-muted-foreground px-3">
+                Showing <strong className="text-foreground font-bold">{filteredFlights.length} flights</strong> found
               </div>
-
-            </div>
+            </Card>
 
             {/* Active Airline Filter Quick-Pill */}
             {selectedAirlineCodes.length > 0 && (
               <div className="flex items-center gap-2 flex-wrap pb-1">
-                <span className="text-xs text-slate-500 dark:text-slate-400 font-semibold">Active Filter:</span>
+                <span className="text-xs text-muted-foreground font-semibold">Active Filter:</span>
                 {selectedAirlineCodes.map(code => {
                   const air = availableAirlines.find(a => a.code === code);
                   return (
-                    <span 
-                      key={code} 
-                      className="inline-flex items-center gap-1.5 px-3 py-1 rounded-full text-xs font-bold bg-[#005cab] text-white shadow-xs"
+                    <span
+                      key={code}
+                      className="inline-flex items-center gap-1.5 px-3 py-1 rounded-full text-xs font-bold bg-[#0066FF] dark:bg-[#3B82F6] text-white shadow-xs"
                     >
                       <span>{air?.name || code} Only</span>
-                      <button 
-                        type="button" 
-                        onClick={() => handleToggleAirline(code)} 
-                        className="hover:text-amber-200 cursor-pointer flex items-center"
+                      <button
+                        type="button"
+                        onClick={() => handleToggleAirline(code)}
+                        className="hover:opacity-80 cursor-pointer flex items-center"
                         title="Remove filter"
                       >
-                        <span className="material-symbols-outlined text-[15px]">close</span>
+                        <X className="w-3.5 h-3.5" />
                       </button>
                     </span>
                   );
                 })}
-                <button 
-                  type="button" 
-                  onClick={() => setSelectedAirlineCodes([])} 
-                  className="text-xs text-[#005cab] dark:text-blue-400 hover:underline font-semibold cursor-pointer ml-1"
+                <button
+                  type="button"
+                  onClick={() => setSelectedAirlineCodes([])}
+                  className="text-xs text-[#0066FF] dark:text-[#3B82F6] hover:underline font-semibold cursor-pointer ml-1"
                 >
                   Show All Airlines
                 </button>
@@ -1915,221 +2229,248 @@ export default function FlightItineraryPage() {
 
             {/* Flight Cards List */}
             {loading ? (
-              /* Loading Skeleton */
               <div className="space-y-4">
                 {[1, 2, 3].map(n => (
-                  <div key={n} className="bg-white dark:bg-slate-900 border border-[#E6E6E6] dark:border-slate-800 rounded-2xl p-6 shadow-xs animate-pulse">
-                    <div className="h-4 bg-slate-200 dark:bg-slate-800 rounded w-1/4 mb-4" />
+                  <Card key={n} className="p-6 animate-pulse">
+                    <div className="h-4 bg-secondary rounded w-1/4 mb-4" />
                     <div className="grid grid-cols-12 gap-4 items-center">
-                      <div className="col-span-3 h-12 bg-slate-200 dark:bg-slate-800 rounded-xl" />
-                      <div className="col-span-6 h-12 bg-slate-200 dark:bg-slate-800 rounded-xl" />
-                      <div className="col-span-3 h-12 bg-slate-200 dark:bg-slate-800 rounded-xl" />
+                      <div className="col-span-3 h-12 bg-secondary rounded-xl" />
+                      <div className="col-span-6 h-12 bg-secondary rounded-xl" />
+                      <div className="col-span-3 h-12 bg-secondary rounded-xl" />
                     </div>
-                  </div>
+                  </Card>
                 ))}
               </div>
             ) : filteredFlights.length === 0 ? (
-              /* Empty Search Results */
-              <div className="bg-white dark:bg-slate-900 border border-[#E6E6E6] dark:border-slate-800 rounded-2xl p-12 text-center shadow-xs">
-                <span className="material-symbols-outlined text-[48px] text-slate-300 dark:text-slate-600 mb-3">
-                  flight_takeoff
-                </span>
-                <h3 className="text-lg font-bold text-[#1b1c1c] dark:text-white mb-1">
+              <Card className="p-12 text-center">
+                <PlaneTakeoff className="w-12 h-12 text-muted-foreground/50 mx-auto mb-3" />
+                <h3 className="text-lg font-bold text-foreground mb-1">
                   No flights match your filter criteria
                 </h3>
-                <p className="text-xs text-[#566476] dark:text-slate-400 max-w-sm mx-auto mb-4">
+                <p className="text-xs text-muted-foreground max-w-sm mx-auto mb-4">
                   Try adjusting your price range, relaxing stops, or clearing all filters to see available itineraries.
                 </p>
-                <button
+                <Button
                   type="button"
                   onClick={handleClearFilters}
-                  className="px-5 py-2 bg-[#005cab] text-white rounded-xl text-xs font-bold hover:bg-[#004786] transition cursor-pointer"
+                  className="bg-[#0066FF] hover:bg-[#0052CC] dark:bg-[#3B82F6] dark:hover:bg-[#2563EB] text-white dark:text-white"
                 >
                   Reset All Filters
-                </button>
-              </div>
+                </Button>
+              </Card>
             ) : (
               paginatedFlights.map((flight, idx) => {
                 const isExpanded = !!expandedDetails[flight.id];
                 const firstSeg = flight.segments[0];
                 const lastSeg = flight.segments[flight.segments.length - 1];
 
-                // Dynamically evaluate recommendation based on filtered flight list
                 const isRecommended = flight.id === recommendedFlightId;
                 const isCheapest = flight.id === cheapestFlightId && !isRecommended;
                 const recAirlineName = firstSeg?.airline?.name || 'Horizon-X';
 
+                // Standardized Baggage Text (Cabin + Check-in)
+                const rawCheckin = firstSeg?.baggage ? String(firstSeg.baggage).replace(/KG/i, 'kg') : null;
+                const hasCheckin = Boolean(flight.features?.baggage && rawCheckin);
+                const standardizedBaggageLabel = hasCheckin
+                  ? `7 kg + ${rawCheckin}`
+                  : 'Cabin only (7 kg)';
+
                 return (
-                  <article 
+                  <Card
                     key={`${flight.id}_${flight.departureTime}_${idx}`}
-                    className="bg-white dark:bg-slate-900 border border-[#E6E6E6] dark:border-slate-800 rounded-2xl p-5 shadow-xs hover:shadow-md transition-shadow relative"
+                    className="p-5 border-border bg-card hover:shadow-md transition-shadow relative"
                   >
-                    
+
                     {/* Top Tag Bar */}
                     <div className="flex flex-wrap items-center justify-between gap-2 mb-4">
-                      <div className="flex items-center gap-2">
+                      <div className="flex items-center gap-2 flex-wrap">
                         {isRecommended && (
-                          <span className="px-2.5 py-0.5 rounded-full bg-[#d3e1f6] text-[#005cab] text-[11px] font-bold flex items-center gap-1">
-                            <span className="material-symbols-outlined text-[13px]">star</span>
+                          <Badge variant="default" className="text-[11px] gap-1">
+                            <Sparkles className="w-3 h-3" />
                             {recAirlineName} Recommended
-                          </span>
+                          </Badge>
                         )}
                         {isCheapest && (
-                          <span className="px-2.5 py-0.5 rounded-full bg-[#00A698]/15 text-[#00A698] text-[11px] font-bold flex items-center gap-1">
-                            <span className="material-symbols-outlined text-[13px]">sell</span>
+                          <Badge variant="success" className="text-[11px] gap-1">
+                            <Tag className="w-3 h-3" />
                             Cheapest Flight
-                          </span>
+                          </Badge>
+                        )}
+                        {specialFare !== 'REGULAR' && (
+                          <Badge variant="default" className="text-[11px]">
+                            {activeSpecialFareObj.label} Fare
+                          </Badge>
                         )}
                         {flight.experienceBadge && (
-                          <span className="px-2.5 py-0.5 rounded-full bg-[#ffdbc9] text-[#964400] text-[11px] font-bold flex items-center gap-1">
-                            <span className="material-symbols-outlined text-[13px]">flight_class</span>
+                          <Badge variant="warning" className="text-[11px]">
                             {flight.experienceBadge}
-                          </span>
+                          </Badge>
                         )}
-                        <span className="px-2.5 py-0.5 rounded-full bg-[#f5f3f3] dark:bg-slate-800 text-[#404754] dark:text-slate-300 text-[11px] font-semibold">
+                        <Badge variant="secondary" className="text-[11px]">
                           {flight.refundableType}
-                        </span>
+                        </Badge>
                       </div>
 
-                      <span className="text-xs text-[#566476] dark:text-slate-400">
+                      <span className="text-xs text-muted-foreground">
                         {flight.ecoBadge}
                       </span>
                     </div>
 
-                    {/* Main Info Row (Airline, Schedule Line, Pricing & Action) */}
+                    {/* Main Info Row */}
                     <div className="grid grid-cols-1 md:grid-cols-12 gap-4 lg:gap-6 items-center">
-                      
-                      {/* Airline Details & Aircraft IATA code */}
+
+                      {/* Airline Details */}
                       <div className="md:col-span-4 lg:col-span-3 flex items-center gap-3 min-w-0 overflow-hidden">
-                        <AirlineLogo 
-                          code={firstSeg?.airline?.code || 'HX'} 
-                          name={firstSeg?.airline?.name} 
-                          size={48} 
+                        <AirlineLogo
+                          code={firstSeg?.airline?.code || 'HX'}
+                          name={firstSeg?.airline?.name}
+                          size={48}
                         />
                         <div className="min-w-0 flex-1 overflow-hidden">
-                          <h4 className="text-base font-bold text-[#1b1c1c] dark:text-white leading-tight truncate whitespace-nowrap">
+                          <h4 className="text-base font-bold text-foreground leading-tight truncate">
                             {firstSeg?.airline?.name || 'Horizon-X Wings'}
                           </h4>
-                          <p className="text-xs text-[#566476] dark:text-slate-400 mt-0.5 truncate whitespace-nowrap">
-                            {(firstSeg?.flightNumber || flight.flightNumber || 'HX-101').split('_')[0]} • {firstSeg?.aircraft}
+                          <p className="text-xs text-muted-foreground mt-0.5 truncate">
+                            {(firstSeg?.flightNumber || flight.flightNumber || 'HX-101').split('_')[0]} &bull; {firstSeg?.aircraft}
                           </p>
                         </div>
                       </div>
 
-                      {/* Flight Times & Visual Route Indicator */}
+                      {/* Flight Times & Route Indicator */}
                       <div className="md:col-span-5 lg:col-span-6 grid grid-cols-7 items-center text-center">
-                        
-                        {/* Origin Time & Code */}
                         <div className="col-span-2 text-left">
-                          <span className="block text-2xl font-black text-[#1b1c1c] dark:text-white tracking-tight">
+                          <span className="block text-2xl font-black text-foreground tracking-tight">
                             {formatTime(flight.departureTime)}
                           </span>
-                          <span className="block text-sm font-bold text-[#005cab] dark:text-blue-400">
+                          <span className="block text-sm font-bold text-[#0066FF] dark:text-[#3B82F6]">
                             {firstSeg?.origin || origin}
                           </span>
-                          <span className="block text-[11px] text-[#566476] dark:text-slate-400">
+                          <span className="block text-[11px] text-muted-foreground">
                             {firstSeg?.originTerminal || 'Terminal 3'}
                           </span>
                         </div>
 
-                        {/* Route Line & Duration */}
                         <div className="col-span-3 px-2">
-                          <span className="text-xs font-semibold text-[#566476] dark:text-slate-400">
+                          <span className="text-xs font-semibold text-muted-foreground">
                             {formatDuration(flight.totalDuration)}
                           </span>
                           <div className="relative flex items-center my-1.5">
-                            <div className="w-2 h-2 rounded-full border-2 border-[#005cab] bg-white dark:bg-slate-900" />
-                            <div className="flex-grow border-t-2 border-[#005cab]" />
+                            <div className="w-2 h-2 rounded-full border-2 border-[#0066FF] dark:border-[#3B82F6] bg-card" />
+                            <div className="flex-grow border-t-2 border-[#0066FF] dark:border-[#3B82F6]" />
                             {flight.isDirect ? (
-                              <span className="material-symbols-outlined text-[16px] text-[#005cab] dark:text-blue-400 rotate-90 mx-0.5">
-                                flight
-                              </span>
+                              <Plane className="w-4 h-4 text-[#0066FF] dark:text-[#3B82F6] mx-1" />
                             ) : (
-                              <div className="w-3 h-3 rounded-full bg-[#bc5700] flex items-center justify-center text-[8px] text-white font-bold mx-0.5">
-                                1
+                              <div className="w-4 h-4 rounded-full bg-amber-600 flex items-center justify-center text-[9px] text-white font-bold mx-1">
+                                {flight.layovers?.length || 1}
                               </div>
                             )}
-                            <div className="flex-grow border-t-2 border-[#005cab]" />
-                            <div className="w-2 h-2 rounded-full bg-[#005cab]" />
+                            <div className="flex-grow border-t-2 border-[#0066FF] dark:border-[#3B82F6]" />
+                            <div className="w-2 h-2 rounded-full bg-[#0066FF] dark:bg-[#3B82F6]" />
                           </div>
-                          <span className={`inline-block px-2 py-0.5 text-[10px] font-bold rounded ${
-                            flight.isDirect 
-                              ? 'bg-[#F2F8FF] dark:bg-slate-800 text-[#005cab] dark:text-blue-400' 
-                              : 'bg-[#ffdbc9] text-[#964400]'
-                          }`}>
+                          <span
+                            className={`inline-block px-2 py-0.5 text-[10px] font-bold rounded ${
+                              flight.isDirect
+                                ? 'bg-[#0066FF]/10 dark:bg-[#3B82F6]/15 text-[#0066FF] dark:text-[#60A5FA]'
+                                : 'bg-amber-100 dark:bg-amber-950/60 text-amber-800 dark:text-amber-300'
+                            }`}
+                          >
                             {flight.layoverText}
                           </span>
                         </div>
 
-                        {/* Destination Time & Code */}
                         <div className="col-span-2 text-right">
-                          <span className="block text-2xl font-black text-[#1b1c1c] dark:text-white tracking-tight">
+                          <span className="block text-2xl font-black text-foreground tracking-tight">
                             {formatTime(flight.arrivalTime)}
                           </span>
-                          <span className="block text-sm font-bold text-[#005cab] dark:text-blue-400">
+                          <span className="block text-sm font-bold text-[#0066FF] dark:text-[#3B82F6]">
                             {lastSeg?.destination || destination}
                           </span>
-                          <span className="block text-[11px] text-[#566476] dark:text-slate-400">
+                          <span className="block text-[11px] text-muted-foreground">
                             {lastSeg?.destinationTerminal || 'Terminal 2'}
                           </span>
                         </div>
-
                       </div>
 
                       {/* Pricing & Selection CTA */}
-                      <div className="md:col-span-3 lg:col-span-3 md:border-l md:border-[#E6E6E6] dark:md:border-slate-800 md:pl-6 flex flex-col items-end justify-center">
-                        <span className="text-[11px] text-[#566476] dark:text-slate-400">
+                      <div className="md:col-span-3 lg:col-span-3 md:border-l md:border-border md:pl-6 flex flex-col items-end justify-center">
+                        <span className="text-[11px] text-muted-foreground">
                           Per traveller
                         </span>
                         <div className="flex items-baseline gap-1 my-0.5">
-                          <span className="text-2xl font-black text-[#005cab] dark:text-blue-400">
+                          <span className="text-2xl font-black text-[#0066FF] dark:text-[#3B82F6]">
                             ₹{flight.pricing.totalFare.toLocaleString('en-IN')}
                           </span>
                         </div>
                         <span className="text-[10px] text-emerald-600 dark:text-emerald-400 font-medium mb-2.5">
                           All-inclusive flight fare
                         </span>
-                        
-                        <button
-                          type="button"
-                          onClick={() => handleSelectFlight(flight)}
-                          className="w-full bg-[#005cab] hover:bg-[#004786] active:scale-95 text-white text-xs font-bold py-2.5 px-4 rounded-xl flex items-center justify-center gap-1.5 transition shadow-xs cursor-pointer"
-                        >
-                          <span>Select Flight</span>
-                          <span className="material-symbols-outlined text-[16px]">arrow_forward</span>
-                        </button>
+
+                        {(() => {
+                          const isSelectedForActiveLeg =
+                            tripType === 'ROUND_TRIP' &&
+                            ((activeLegIndex === 0 && selectedOutboundFlight?.id === flight.id) ||
+                              (activeLegIndex === 1 && selectedReturnFlight?.id === flight.id));
+                          const btnLabel =
+                            tripType === 'ROUND_TRIP'
+                              ? isSelectedForActiveLeg
+                                ? activeLegIndex === 0
+                                  ? 'Departure Selected'
+                                  : 'Return Selected'
+                                : activeLegIndex === 0
+                                ? 'Select Departure'
+                                : 'Select Return'
+                              : 'Select Flight';
+                          return (
+                            <Button
+                              type="button"
+                              onClick={() => handleCardSelectClick(flight)}
+                              className={`w-full rounded-xl ${
+                                isSelectedForActiveLeg
+                                  ? 'bg-emerald-600 hover:bg-emerald-700 text-white dark:text-white'
+                                  : 'bg-[#0066FF] hover:bg-[#0052CC] dark:bg-[#3B82F6] dark:hover:bg-[#2563EB] text-white dark:text-white'
+                              }`}
+                            >
+                              <span>{btnLabel}</span>
+                              {isSelectedForActiveLeg ? (
+                                <CheckCircle2 className="w-4 h-4" />
+                              ) : (
+                                <ArrowRight className="w-4 h-4" />
+                              )}
+                            </Button>
+                          );
+                        })()}
                       </div>
 
                     </div>
 
-                    {/* Bottom Amenities Strip & Expand Details Link */}
-                    <div className="mt-4 pt-3 border-t border-[#E6E6E6] dark:border-slate-800 flex flex-wrap items-center justify-between text-[#566476] dark:text-slate-400 text-xs gap-2">
+                    {/* Standardized Baggage & Amenities Strip + Details Trigger */}
+                    <div className="mt-4 pt-3 border-t border-border flex flex-wrap items-center justify-between text-muted-foreground text-xs gap-2">
                       <div className="flex items-center gap-4 flex-wrap">
+                        <span className="flex items-center gap-1 font-semibold text-foreground">
+                          <Luggage className="w-3.5 h-3.5 text-[#0066FF] dark:text-[#3B82F6]" />
+                          <span>{standardizedBaggageLabel}</span>
+                        </span>
+
                         {flight.features?.meal ? (
-                          <span className="flex items-center gap-1 text-[#00A698] font-semibold">
-                            <span className="material-symbols-outlined text-[16px]">restaurant</span>
+                          <span className="flex items-center gap-1 text-emerald-600 dark:text-emerald-400 font-semibold">
+                            <Utensils className="w-3.5 h-3.5" />
                             Free Meal Included
                           </span>
                         ) : (
-                          <span className="flex items-center gap-1 text-slate-400 line-through">
-                            <span className="material-symbols-outlined text-[16px]">restaurant</span>
+                          <span className="flex items-center gap-1 text-muted-foreground/70 line-through">
+                            <Utensils className="w-3.5 h-3.5" />
                             Meal Extra
                           </span>
                         )}
 
                         <span className="flex items-center gap-1">
-                          <span className="material-symbols-outlined text-[16px]">luggage</span>
-                          15 kg Check-in
-                        </span>
-
-                        <span className="flex items-center gap-1">
-                          <span className="material-symbols-outlined text-[16px]">power</span>
+                          <Usb className="w-3.5 h-3.5" />
                           USB Power
                         </span>
 
                         {flight.features?.wifi && (
-                          <span className="flex items-center gap-1 text-[#005cab] dark:text-blue-400 font-semibold">
-                            <span className="material-symbols-outlined text-[16px]">wifi</span>
+                          <span className="flex items-center gap-1 text-[#0066FF] dark:text-[#60A5FA] font-semibold">
+                            <Wifi className="w-3.5 h-3.5" />
                             In-Flight Wi-Fi
                           </span>
                         )}
@@ -2138,72 +2479,89 @@ export default function FlightItineraryPage() {
                       <button
                         type="button"
                         onClick={() => toggleFlightDetails(flight.id)}
-                        className="text-[#005cab] dark:text-blue-400 font-semibold hover:underline flex items-center gap-0.5 cursor-pointer"
+                        className="text-[#0066FF] dark:text-[#3B82F6] font-semibold hover:underline flex items-center gap-1 cursor-pointer"
                       >
                         <span>{isExpanded ? 'Hide Flight Details' : 'View Flight Details'}</span>
-                        <span 
-                          className="material-symbols-outlined text-[18px] transition-transform duration-200"
+                        <ChevronDown
+                          className="w-4 h-4 transition-transform duration-200"
                           style={{ transform: isExpanded ? 'rotate(180deg)' : 'rotate(0deg)' }}
-                        >
-                          expand_more
-                        </span>
+                        />
                       </button>
                     </div>
 
                     {/* Collapsible Expandable Flight Details Drawer */}
                     {isExpanded && (
-                      <div className="mt-4 pt-4 border-t border-dashed border-[#E6E6E6] dark:border-slate-800 bg-[#f5f3f3] dark:bg-slate-800/60 rounded-xl p-4 animate-fadeIn">
+                      <div className="mt-4 pt-4 border-t border-dashed border-border bg-secondary/50 rounded-xl p-4 animate-fadeIn">
                         <div className="grid grid-cols-1 md:grid-cols-3 gap-5">
-                          
-                          {/* Segment Legs Details */}
+
+                          {/* Segment Legs, Layovers & Terminal Info */}
                           <div>
-                            <h5 className="text-xs font-bold text-[#1b1c1c] dark:text-white uppercase tracking-wider mb-2">
-                              Flight Routing & Gates
+                            <h5 className="text-xs font-bold text-foreground uppercase tracking-wider mb-2">
+                              Routing, Layovers &amp; Terminals
                             </h5>
-                            {flight.segments.map((seg, sIdx) => (
-                              <div key={sIdx} className="mb-2.5 last:mb-0 text-xs">
-                                <p className="font-bold text-[#005cab] dark:text-blue-400">
-                                  Leg {sIdx + 1}: {seg.origin} → {seg.destination} ({seg.aircraft})
-                                </p>
-                                <p className="text-slate-600 dark:text-slate-300">
-                                  Departure: {formatTime(seg.departureTime)}, {seg.originTerminal} ({seg.originGate})
-                                </p>
-                                <p className="text-slate-600 dark:text-slate-300">
-                                  Arrival: {formatTime(seg.arrivalTime)}, {seg.destinationTerminal} ({seg.destinationBelt})
-                                </p>
-                              </div>
-                            ))}
+                            {flight.segments.map((seg, sIdx) => {
+                              const layoverInfo = flight.layovers?.[sIdx];
+                              const nextSeg = flight.segments[sIdx + 1];
+                              return (
+                                <div key={sIdx} className="mb-3 last:mb-0 text-xs">
+                                  <p className="font-bold text-[#0066FF] dark:text-[#60A5FA]">
+                                    Leg {sIdx + 1}: {seg.origin} → {seg.destination} ({seg.flightNumber}) &bull; {seg.aircraft}
+                                  </p>
+                                  <p className="text-muted-foreground mt-0.5">
+                                    Dep: {formatTime(seg.departureTime)} &bull; {seg.originTerminal || 'Terminal 1'} ({seg.originGate || 'Gate TBD'})
+                                  </p>
+                                  <p className="text-muted-foreground">
+                                    Arr: {formatTime(seg.arrivalTime)} &bull; {seg.destinationTerminal || 'Terminal 2'} ({seg.destinationBelt || 'Belt TBD'})
+                                  </p>
+
+                                  {nextSeg && (
+                                    <div className="mt-2 px-2.5 py-1.5 rounded-lg bg-amber-50 dark:bg-amber-950/40 border border-amber-200 dark:border-amber-800 text-amber-800 dark:text-amber-200 text-[11px] font-semibold">
+                                      Layover at {layoverInfo?.airport || seg.destination} ({airportDirectory[layoverInfo?.airport || seg.destination]?.city || seg.destination}) &bull; {formatDuration(layoverInfo?.duration || 80)} transit
+                                    </div>
+                                  )}
+                                </div>
+                              );
+                            })}
                           </div>
 
                           {/* Baggage Policy */}
                           <div>
-                            <h5 className="text-xs font-bold text-[#1b1c1c] dark:text-white uppercase tracking-wider mb-2">
+                            <h5 className="text-xs font-bold text-foreground uppercase tracking-wider mb-2">
                               Baggage Allowance
                             </h5>
-                            <p className="text-xs text-slate-600 dark:text-slate-300">
-                              • <strong>Cabin:</strong> 7 kg (1 standard piece + laptop bag)
+                            <p className="text-xs text-muted-foreground">
+                              &bull; <strong className="text-foreground">Cabin:</strong> 7 kg (1 standard carry-on + personal item)
                             </p>
-                            <p className="text-xs text-slate-600 dark:text-slate-300 mt-1">
-                              • <strong>Check-in:</strong> 15 kg (1 standard checked piece)
+                            <p className="text-xs text-muted-foreground mt-1">
+                              &bull; <strong className="text-foreground">Check-in:</strong> {hasCheckin ? `${rawCheckin} (1 standard checked piece)` : 'Not included (Cabin only fare)'}
                             </p>
-                            <p className="text-[11px] text-[#00A698] font-bold mt-2">
-                              ✓ Additional baggage can be added during online check-in.
+                            {specialFare === 'STUDENT' && (
+                              <p className="text-[11px] text-[#0066FF] dark:text-[#60A5FA] font-semibold mt-1.5">
+                                Student Fare: Carry valid university ID for extra baggage perks.
+                              </p>
+                            )}
+                            <p className="text-[11px] text-emerald-600 dark:text-emerald-400 font-bold mt-2">
+                              ✓ Additional baggage can be added at checkout or web check-in.
                             </p>
                           </div>
 
-                          {/* Cancellation & Rescheduling Rules */}
+                          {/* Cancellation & Refundability Rules */}
                           <div>
-                            <h5 className="text-xs font-bold text-[#1b1c1c] dark:text-white uppercase tracking-wider mb-2">
-                              Cancellation & Flexibility
+                            <h5 className="text-xs font-bold text-foreground uppercase tracking-wider mb-2">
+                              Refundability &amp; Fare Rules
                             </h5>
-                            <p className="text-xs text-slate-600 dark:text-slate-300">
-                              • Cancellation fee applies up to 24 hours prior to scheduled departure.
+                            <p className="text-xs text-muted-foreground">
+                              &bull; <strong className="text-foreground">Fare Type:</strong> {flight.refundableType}
                             </p>
-                            <p className="text-xs text-slate-600 dark:text-slate-300 mt-1">
-                              • Rescheduling available with nominal sector fare adjustment.
+                            <p className="text-xs text-muted-foreground mt-1">
+                              &bull; {flight.refundableType === '100% Refundable'
+                                ? 'Full base fare refund eligible up to 24h before departure.'
+                                : flight.refundableType === 'Non-Refundable'
+                                ? 'Airline base fare is non-refundable; statutory taxes apply per policy.'
+                                : 'Standard admin cancellation cap applies for cancellations prior to departure.'}
                             </p>
-                            <p className="text-[11px] text-[#005cab] dark:text-blue-400 font-bold mt-2">
-                              Horizon-X passenger wallet refund supported instantly.
+                            <p className="text-[11px] text-[#0066FF] dark:text-[#60A5FA] font-bold mt-2">
+                              Instant Horizon-X Passenger Wallet refund supported.
                             </p>
                           </div>
 
@@ -2211,19 +2569,21 @@ export default function FlightItineraryPage() {
                       </div>
                     )}
 
-                  </article>
+                  </Card>
                 );
               })
             )}
 
-            {/* Pagination Controls */}
-            {filteredFlights.length > 0 && (
-              <div className="pt-4 flex flex-col sm:flex-row items-center justify-between gap-4 border-t border-[#E6E6E6] dark:border-slate-800 mt-6">
+            {/* Pagination Controls (Hide extra pages when totalItems <= itemsPerPage) */}
+            {totalItems > 0 && (
+              <div className="pt-4 flex flex-col sm:flex-row items-center justify-between gap-4 border-t border-border mt-6">
                 <div className="flex items-center gap-3">
-                  <p className="text-xs text-[#566476] dark:text-slate-400">
-                    Showing <strong className="text-slate-800 dark:text-slate-200">{(currentPage - 1) * itemsPerPage + 1}</strong> to <strong className="text-slate-800 dark:text-slate-200">{Math.min(filteredFlights.length, currentPage * itemsPerPage)}</strong> of <strong className="text-slate-800 dark:text-slate-200">{filteredFlights.length}</strong> available itineraries
+                  <p className="text-xs text-muted-foreground">
+                    Showing <strong className="text-foreground">{(safePage - 1) * itemsPerPage + 1}</strong> to{' '}
+                    <strong className="text-foreground">{Math.min(totalItems, safePage * itemsPerPage)}</strong> of{' '}
+                    <strong className="text-foreground">{totalItems}</strong> available itineraries
                   </p>
-                  <div className="hidden sm:flex items-center gap-1.5 text-xs text-slate-500 dark:text-slate-400">
+                  <div className="hidden sm:flex items-center gap-1.5 text-xs text-muted-foreground">
                     <span className="text-[11px]">Per page:</span>
                     <select
                       value={itemsPerPage}
@@ -2231,7 +2591,7 @@ export default function FlightItineraryPage() {
                         setItemsPerPage(Number(e.target.value));
                         setCurrentPage(1);
                       }}
-                      className="bg-white dark:bg-slate-900 border border-slate-300 dark:border-slate-700 rounded-md px-2 py-0.5 text-xs font-semibold focus:outline-hidden focus:border-[#005cab] dark:text-slate-200"
+                      className="bg-card border border-border rounded-md px-2 py-0.5 text-xs font-semibold focus:outline-none focus:ring-2 focus:ring-[#0066FF] text-foreground"
                     >
                       <option value={3}>3</option>
                       <option value={5}>5</option>
@@ -2240,20 +2600,22 @@ export default function FlightItineraryPage() {
                   </div>
                 </div>
 
-                {totalPages > 1 ? (
+                {showPaginationControls ? (
                   <div className="flex items-center gap-1.5">
-                    <button
+                    <Button
                       type="button"
-                      disabled={currentPage === 1}
+                      size="sm"
+                      variant="outline"
+                      disabled={safePage === 1}
                       onClick={() => {
                         setCurrentPage(p => Math.max(1, p - 1));
-                        window.scrollTo({ top: 380, behavior: 'smooth' });
+                        window.scrollTo({ top: 320, behavior: 'smooth' });
                       }}
-                      className="px-3 py-1.5 rounded-lg border border-slate-300 dark:border-slate-700 text-xs font-semibold disabled:opacity-40 disabled:cursor-not-allowed hover:bg-slate-100 dark:hover:bg-slate-800 text-slate-700 dark:text-slate-300 transition cursor-pointer flex items-center gap-1"
+                      className="border-border"
                     >
-                      <span className="material-symbols-outlined text-[14px]">chevron_left</span>
+                      <ChevronLeft className="w-3.5 h-3.5" />
                       <span>Previous</span>
-                    </button>
+                    </Button>
 
                     <div className="flex items-center gap-1">
                       {[...Array(totalPages)].map((_, i) => (
@@ -2262,12 +2624,12 @@ export default function FlightItineraryPage() {
                           type="button"
                           onClick={() => {
                             setCurrentPage(i + 1);
-                            window.scrollTo({ top: 380, behavior: 'smooth' });
+                            window.scrollTo({ top: 320, behavior: 'smooth' });
                           }}
                           className={`w-8 h-8 rounded-lg text-xs font-bold transition cursor-pointer ${
-                            currentPage === i + 1
-                              ? 'bg-[#005cab] text-white shadow-xs'
-                              : 'border border-slate-300 dark:border-slate-700 text-slate-700 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-slate-800'
+                            safePage === i + 1
+                              ? 'bg-[#0066FF] dark:bg-[#3B82F6] text-white shadow-xs'
+                              : 'border border-border bg-card text-foreground hover:bg-secondary'
                           }`}
                         >
                           {i + 1}
@@ -2275,27 +2637,31 @@ export default function FlightItineraryPage() {
                       ))}
                     </div>
 
-                    <button
+                    <Button
                       type="button"
-                      disabled={currentPage === totalPages}
+                      size="sm"
+                      variant="outline"
+                      disabled={safePage === totalPages}
                       onClick={() => {
                         setCurrentPage(p => Math.min(totalPages, p + 1));
-                        window.scrollTo({ top: 380, behavior: 'smooth' });
+                        window.scrollTo({ top: 320, behavior: 'smooth' });
                       }}
-                      className="px-3 py-1.5 rounded-lg border border-slate-300 dark:border-slate-700 text-xs font-semibold disabled:opacity-40 disabled:cursor-not-allowed hover:bg-slate-100 dark:hover:bg-slate-800 text-slate-700 dark:text-slate-300 transition cursor-pointer flex items-center gap-1"
+                      className="border-border"
                     >
                       <span>Next</span>
-                      <span className="material-symbols-outlined text-[14px]">chevron_right</span>
-                    </button>
+                      <ChevronRight className="w-3.5 h-3.5" />
+                    </Button>
                   </div>
                 ) : (
-                  <button 
+                  <Button
                     type="button"
+                    size="sm"
+                    variant="outline"
                     onClick={() => window.scrollTo({ top: 0, behavior: 'smooth' })}
-                    className="px-4 py-1.5 rounded-lg border border-[#005cab] text-[#005cab] dark:text-blue-400 text-xs font-bold hover:bg-[#F2F8FF] dark:hover:bg-slate-800 transition cursor-pointer"
+                    className="border-border text-[#0066FF] dark:text-[#3B82F6]"
                   >
                     Back to Top
-                  </button>
+                  </Button>
                 )}
               </div>
             )}
@@ -2307,169 +2673,238 @@ export default function FlightItineraryPage() {
       </main>
 
       {/* ==============================================================
-         AIRPORT SELECTOR MODAL / BOTTOM SHEET
+         AIRPORT SELECTOR DIALOG (Watermelon UI)
          ============================================================== */}
-      {airportModal && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-slate-950/70 backdrop-blur-sm animate-fadeIn">
-          <div className="bg-white dark:bg-slate-900 border border-[#E6E6E6] dark:border-slate-800 rounded-2xl w-full max-w-md shadow-2xl p-6">
-            
-            <div className="flex items-center justify-between pb-3 border-b border-[#E6E6E6] dark:border-slate-800 mb-4">
-              <h3 className="text-base font-bold text-[#1b1c1c] dark:text-white">
-                Select {airportModal === 'origin' ? 'Departure' : 'Arrival'} Airport
-              </h3>
-              <button 
-                type="button"
-                onClick={() => setAirportModal(null)}
-                className="text-slate-400 hover:text-slate-600 dark:hover:text-slate-200"
-              >
-                <span className="material-symbols-outlined text-[20px]">close</span>
-              </button>
-            </div>
+      <Dialog
+        open={Boolean(airportModal)}
+        onOpenChange={(open) => {
+          if (!open) {
+            setAirportModal(null);
+            setAirportSearchTerm('');
+          }
+        }}
+      >
+        <DialogContent className="max-w-md border-border bg-card text-card-foreground">
+          <DialogClose
+            onClick={() => {
+              setAirportModal(null);
+              setAirportSearchTerm('');
+            }}
+          />
+          <DialogHeader>
+            <DialogTitle>
+              Select {airportModal === 'origin' || airportModal?.field === 'origin' ? 'Departure' : 'Arrival'} Airport
+            </DialogTitle>
+            <DialogDescription>
+              Choose from operational airports across India
+            </DialogDescription>
+          </DialogHeader>
 
-            <div className="relative mb-3">
-              <span className="material-symbols-outlined absolute left-3 top-1/2 -translate-y-1/2 text-slate-400 text-[18px]">
-                search
-              </span>
-              <input 
-                type="text" 
-                value={airportSearchTerm}
-                onChange={(e) => setAirportSearchTerm(e.target.value)}
-                placeholder="Search city, airport or code..."
-                className="w-full pl-9 pr-3 py-2 bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 rounded-xl text-xs outline-none focus:border-[#005cab]"
-                autoFocus
-              />
-            </div>
-
-            <div className="max-h-64 overflow-y-auto space-y-1 pr-1">
-              {Object.values(airportDirectory)
-                .filter(a => {
-                  const q = airportSearchTerm.toLowerCase().trim();
-                  if (!q) return true;
-                  return a.code.toLowerCase().includes(q) || a.city.toLowerCase().includes(q) || a.airport.toLowerCase().includes(q);
-                })
-                .map(a => (
-                  <div
-                    key={a.code}
-                    onClick={() => {
-                      if (airportModal === 'origin') {
-                        setOrigin(a.code);
-                      } else if (airportModal === 'destination') {
-                        setDestination(a.code);
-                      } else if (airportModal?.multiIndex !== undefined) {
-                        const updated = [...multiCitySectors];
-                        updated[airportModal.multiIndex][airportModal.field] = a.code;
-                        setMultiCitySectors(updated);
-                      }
-                      setAirportModal(null);
-                      setAirportSearchTerm('');
-                    }}
-                    className="flex items-center justify-between p-2.5 hover:bg-[#F2F8FF] dark:hover:bg-slate-800 rounded-xl cursor-pointer transition"
-                  >
-                    <div>
-                      <p className="text-xs font-bold text-[#1b1c1c] dark:text-white">{a.city} ({a.code})</p>
-                      <p className="text-[11px] text-slate-500 dark:text-slate-400">{a.airport}</p>
-                    </div>
-                    <span className="text-xs font-mono font-bold text-[#005cab] dark:text-blue-400 bg-blue-50 dark:bg-blue-950/60 px-2 py-1 rounded">
-                      {a.code}
-                    </span>
-                  </div>
-                ))}
-            </div>
-
+          <div className="relative my-3 flex items-center">
+            <Search className="w-4 h-4 text-muted-foreground absolute left-3.5 pointer-events-none" />
+            <Input
+              type="text"
+              value={airportSearchTerm}
+              onChange={(e) => setAirportSearchTerm(e.target.value)}
+              placeholder="Search city, airport or code..."
+              className="pl-10 border-border"
+              autoFocus
+            />
           </div>
-        </div>
-      )}
+
+          <div className="max-h-64 overflow-y-auto space-y-1 pr-1">
+            {Object.values(airportDirectory)
+              .filter(a => {
+                const q = airportSearchTerm.toLowerCase().trim();
+                if (!q) return true;
+                return a.code.toLowerCase().includes(q) || a.city.toLowerCase().includes(q) || a.airport.toLowerCase().includes(q);
+              })
+              .map(a => (
+                <div
+                  key={a.code}
+                  onClick={() => {
+                    if (airportModal === 'origin') {
+                      setOrigin(a.code);
+                    } else if (airportModal === 'destination') {
+                      setDestination(a.code);
+                    }
+                    setAirportModal(null);
+                    setAirportSearchTerm('');
+                  }}
+                  className="flex items-center justify-between p-2.5 hover:bg-secondary/70 rounded-xl cursor-pointer transition"
+                >
+                  <div>
+                    <p className="text-xs font-bold text-foreground">{a.city} ({a.code})</p>
+                    <p className="text-[11px] text-muted-foreground">{a.airport}</p>
+                  </div>
+                  <Badge variant="default" className="font-mono text-xs">
+                    {a.code}
+                  </Badge>
+                </div>
+              ))}
+          </div>
+        </DialogContent>
+      </Dialog>
 
       {/* ==============================================================
-         SELECTED FLIGHT CONFIRMATION DRAWER / MODAL
+         SELECTED FLIGHT CONFIRMATION DIALOG (Watermelon UI)
          ============================================================== */}
-      {selectedFlightForBooking && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-slate-950/75 backdrop-blur-sm animate-fadeIn">
-          <div className="bg-white dark:bg-slate-900 border border-[#E6E6E6] dark:border-slate-800 rounded-2xl w-full max-w-lg shadow-2xl p-6">
-            
-            <div className="flex items-center justify-between pb-3 border-b border-[#E6E6E6] dark:border-slate-800 mb-4">
-              <div className="flex items-center gap-2">
-                <span className="material-symbols-outlined text-[#005cab] dark:text-blue-400 text-[24px]">
-                  task_alt
-                </span>
-                <h3 className="text-base font-bold text-[#1b1c1c] dark:text-white">
-                  Flight Selection Confirmed
-                </h3>
-              </div>
-              <button 
-                type="button"
-                onClick={() => setSelectedFlightForBooking(null)}
-                className="text-slate-400 hover:text-slate-600 dark:hover:text-slate-200"
-              >
-                <span className="material-symbols-outlined text-[20px]">close</span>
-              </button>
-            </div>
+      <Dialog
+        open={Boolean(selectedFlightForBooking)}
+        onOpenChange={(open) => !open && setSelectedFlightForBooking(null)}
+      >
+        <DialogContent className="max-w-lg border-border bg-card text-card-foreground">
+          <DialogClose onClick={() => setSelectedFlightForBooking(null)} />
+          <DialogHeader>
+            <DialogTitle className="flex items-center gap-2">
+              <CheckCircle2 className="w-5 h-5 text-[#0066FF] dark:text-[#3B82F6]" />
+              <span>Flight Selection Confirmed</span>
+            </DialogTitle>
+            <DialogDescription>
+              Review your selected flight before entering passenger details.
+            </DialogDescription>
+          </DialogHeader>
 
-            <div className="bg-[#f5f3f3] dark:bg-slate-800/80 rounded-xl p-4 mb-4 text-xs space-y-2">
-              <div className="flex justify-between items-center font-bold text-sm text-[#005cab] dark:text-blue-400">
-                <span>{selectedFlightForBooking.id} • {selectedFlightForBooking.segments[0]?.airline?.name}</span>
+          {selectedFlightForBooking && (
+            <div className="bg-secondary/60 border border-border rounded-xl p-4 my-4 text-xs space-y-2">
+              <div className="flex justify-between items-center font-bold text-sm text-[#0066FF] dark:text-[#60A5FA]">
+                <span>{selectedFlightForBooking.id} &bull; {selectedFlightForBooking.segments[0]?.airline?.name}</span>
                 <span className="text-lg text-emerald-600 dark:text-emerald-400 font-black">
                   ₹{selectedFlightForBooking.pricing.totalFare.toLocaleString('en-IN')}
                 </span>
               </div>
-              <div className="flex justify-between text-slate-700 dark:text-slate-300">
+              <div className="flex justify-between text-foreground">
                 <span>Route: {origin} → {destination}</span>
                 <span>Duration: {formatDuration(selectedFlightForBooking.totalDuration)}</span>
               </div>
-              <div className="flex justify-between text-slate-500 dark:text-slate-400 text-[11px]">
+              <div className="flex justify-between text-muted-foreground text-[11px]">
                 <span>Departure: {formatTime(selectedFlightForBooking.departureTime)}</span>
                 <span>Arrival: {formatTime(selectedFlightForBooking.arrivalTime)}</span>
               </div>
             </div>
+          )}
 
-            <p className="text-xs text-slate-500 dark:text-slate-400 mb-5">
-              You are ready to book. Would you like to proceed to passenger check-in details or manage your bookings?
-            </p>
+          <div className="flex gap-3 justify-end">
+            <Button
+              type="button"
+              variant="outline"
+              onClick={() => setSelectedFlightForBooking(null)}
+              className="border-border"
+            >
+              Select Another Flight
+            </Button>
+            <Button
+              type="button"
+              onClick={() => {
+                const target = selectedFlightForBooking;
+                setSelectedFlightForBooking(null);
+                handleSelectFlight(target);
+              }}
+              className="bg-[#0066FF] hover:bg-[#0052CC] dark:bg-[#3B82F6] dark:hover:bg-[#2563EB] text-white dark:text-white"
+            >
+              Proceed with Reservation
+            </Button>
+          </div>
+        </DialogContent>
+      </Dialog>
 
-            <div className="flex gap-3 justify-end">
-              <button
-                type="button"
-                onClick={() => setSelectedFlightForBooking(null)}
-                className="px-4 py-2.5 rounded-xl border border-slate-300 dark:border-slate-700 text-xs font-semibold hover:bg-slate-100 dark:hover:bg-slate-800 transition cursor-pointer"
-              >
-                Select Another Flight
-              </button>
-              <button
-                type="button"
-                onClick={() => {
-                  const target = selectedFlightForBooking;
-                  setSelectedFlightForBooking(null);
-                  handleSelectFlight(target);
-                }}
-                className="px-5 py-2.5 rounded-xl bg-[#005cab] hover:bg-[#004786] text-white text-xs font-bold transition shadow-sm cursor-pointer"
-              >
-                Proceed with Reservation
-              </button>
+      {/* Sticky Round-Trip Selection & Checkout Bar */}
+      {tripType === 'ROUND_TRIP' && (selectedOutboundFlight || selectedReturnFlight) && (
+        <div className="fixed bottom-0 left-0 right-0 z-40 bg-card/95 backdrop-blur-md border-t border-border shadow-2xl">
+          <div className="max-w-[1200px] mx-auto px-4 md:px-10 py-3.5 flex flex-col sm:flex-row items-center justify-between gap-3">
+            <div className="flex flex-wrap items-center gap-4 text-xs">
+              <div>
+                <span className="text-[10px] font-bold uppercase tracking-wider text-muted-foreground block">
+                  Departure ({origin} → {destination})
+                </span>
+                {selectedOutboundFlight ? (
+                  <span className="font-bold text-foreground">
+                    {selectedOutboundFlight.flightNumber} &bull; {formatTime(selectedOutboundFlight.departureTime)}–{formatTime(selectedOutboundFlight.arrivalTime)} &bull;{' '}
+                    <span className="text-[#0066FF] dark:text-[#60A5FA]">
+                      ₹{selectedOutboundFlight.pricing.totalFare.toLocaleString('en-IN')}
+                    </span>
+                  </span>
+                ) : (
+                  <button
+                    type="button"
+                    onClick={() => setActiveLegIndex(0)}
+                    className="text-[#0066FF] dark:text-[#60A5FA] font-semibold hover:underline cursor-pointer"
+                  >
+                    Select departure flight
+                  </button>
+                )}
+              </div>
+
+              <div className="hidden sm:block h-8 w-px bg-border" />
+
+              <div>
+                <span className="text-[10px] font-bold uppercase tracking-wider text-muted-foreground block">
+                  Return ({destination} → {origin})
+                </span>
+                {selectedReturnFlight ? (
+                  <span className="font-bold text-foreground">
+                    {selectedReturnFlight.flightNumber} &bull; {formatTime(selectedReturnFlight.departureTime)}–{formatTime(selectedReturnFlight.arrivalTime)} &bull;{' '}
+                    <span className="text-[#0066FF] dark:text-[#60A5FA]">
+                      ₹{selectedReturnFlight.pricing.totalFare.toLocaleString('en-IN')}
+                    </span>
+                  </span>
+                ) : (
+                  <button
+                    type="button"
+                    onClick={() => setActiveLegIndex(1)}
+                    className="text-[#0066FF] dark:text-[#60A5FA] font-semibold hover:underline cursor-pointer"
+                  >
+                    Select return flight
+                  </button>
+                )}
+              </div>
             </div>
 
+            <div className="flex items-center gap-4 w-full sm:w-auto justify-between sm:justify-end">
+              <div className="text-right">
+                <span className="text-[10px] uppercase tracking-wider text-muted-foreground font-bold block">
+                  Total Round-Trip Fare
+                </span>
+                <span className="text-xl font-black text-foreground">
+                  ₹{(
+                    (selectedOutboundFlight?.pricing?.totalFare || 0) +
+                    (selectedReturnFlight?.pricing?.totalFare || 0)
+                  ).toLocaleString('en-IN')}
+                </span>
+              </div>
+              <Button
+                type="button"
+                disabled={!selectedOutboundFlight || !selectedReturnFlight}
+                onClick={() => handleSelectRoundTripLegs(selectedOutboundFlight, selectedReturnFlight)}
+                className="bg-[#0066FF] hover:bg-[#0052CC] dark:bg-[#3B82F6] dark:hover:bg-[#2563EB] text-white dark:text-white rounded-xl px-5 h-11 disabled:opacity-50"
+              >
+                <span>Continue to Checkout</span>
+                <ArrowRight className="w-4 h-4" />
+              </Button>
+            </div>
           </div>
         </div>
       )}
 
       {/* ==============================================================
-         3. FOOTER (High Contrast in Light Mode & Dark Mode)
+         3. FOOTER (Unified Horizon-X Branding)
          ============================================================== */}
-      <footer className="w-full shrink-0 py-6 px-4 md:px-10 bg-white/95 dark:bg-slate-900/95 border-t border-[#E6E6E6] dark:border-slate-800 transition-colors duration-200 mt-12">
-        <div className="max-w-[1200px] mx-auto flex flex-col md:flex-row justify-between items-center gap-4 text-xs text-[#404754] dark:text-slate-400 font-medium">
-          
+      <footer className="w-full shrink-0 py-6 px-4 md:px-10 bg-card border-t border-border transition-colors duration-200 mt-12">
+        <div className="max-w-[1200px] mx-auto flex flex-col md:flex-row justify-between items-center gap-4 text-xs text-muted-foreground font-medium">
+
           <div className="flex items-center gap-2">
-            <span className="font-bold text-[#005cab] dark:text-blue-400">
-              Horizon<span className="text-blue-500">-X</span>
+            <span className="font-bold text-[#0066FF] dark:text-[#3B82F6] flex items-center gap-1.5">
+              <PlaneTakeoff className="w-4 h-4" />
+              <span>Horizon-X</span>
             </span>
-            <span>© 2026 Horizon-X Travel. All rights reserved.</span>
+            <span>© 2026 Horizon-X. All rights reserved.</span>
           </div>
 
           <div className="flex flex-wrap items-center justify-center gap-6">
-            <a className="hover:text-[#005cab] dark:hover:text-blue-400 transition-colors" href="#">Help Center</a>
-            <a className="hover:text-[#005cab] dark:hover:text-blue-400 transition-colors" href="#">About Us</a>
-            <a className="hover:text-[#005cab] dark:hover:text-blue-400 transition-colors" href="#">Terms of Service</a>
-            <a className="hover:text-[#005cab] dark:hover:text-blue-400 transition-colors" href="#">Privacy Policy</a>
-            <a className="hover:text-[#005cab] dark:hover:text-blue-400 transition-colors" href="#">Contact</a>
+            <a className="hover:text-[#0066FF] dark:hover:text-[#3B82F6] transition-colors" href="/#offers">Offers</a>
+            <Link className="hover:text-[#0066FF] dark:hover:text-[#3B82F6] transition-colors" to="/bookings">My Bookings</Link>
+            <a className="hover:text-[#0066FF] dark:hover:text-[#3B82F6] transition-colors" href="/#deals">Deals</a>
+            <Link className="hover:text-[#0066FF] dark:hover:text-[#3B82F6] transition-colors" to="/signin">Sign In</Link>
           </div>
 
         </div>

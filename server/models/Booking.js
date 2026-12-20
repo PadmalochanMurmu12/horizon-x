@@ -26,7 +26,7 @@ module.exports = (sequelize, DataTypes) => {
       allowNull: false,
     },
     tripType: {
-      type: DataTypes.ENUM('ONEWAY', 'ROUND_TRIP', 'MULTI_CITY'),
+      type: DataTypes.ENUM('ONEWAY', 'ROUND_TRIP'),
       defaultValue: 'ONEWAY',
     },
     cabinClass: {
@@ -89,6 +89,10 @@ module.exports = (sequelize, DataTypes) => {
     refundDestination: {
       type: DataTypes.STRING, // 'WALLET' or 'ORIGINAL_SOURCE'
       allowNull: true,
+    },
+    walletRedeemed: {
+      type: DataTypes.DECIMAL(10, 2),
+      defaultValue: 0.00,
     },
     cancelledAt: {
       type: DataTypes.DATE,

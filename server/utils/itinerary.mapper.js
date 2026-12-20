@@ -1,4 +1,5 @@
 const { MAX_RESULTS_PER_LEG } = require('../constants/searchRules');
+const { resolveTerminalByAirportAndCarrier } = require('./document.generator');
 
 function calculateDurationMinutes(start, end) {
   if (!start || !end) return 0;
@@ -86,6 +87,8 @@ function formatItinerary(legs, paxCounts) {
         aircraft: leg.aircraftType || getAircraftByAirline(leg.airlineCode),
         origin: leg.originAirportCode,
         destination: leg.destinationAirportCode,
+        originTerminal: resolveTerminalByAirportAndCarrier(leg.originAirportCode, leg.airlineCode),
+        destinationTerminal: resolveTerminalByAirportAndCarrier(leg.destinationAirportCode, leg.airlineCode),
         departureTime: leg.scheduledDeparture,
         arrivalTime: leg.scheduledArrival,
         durationMinutes: calculateDurationMinutes(leg.scheduledDeparture, leg.scheduledArrival),
@@ -95,6 +98,35 @@ function formatItinerary(legs, paxCounts) {
     }),
     pricing: calculateFare(fares, paxCounts)
   };
+}
+
+function deduplicateItineraries(itineraries = []) {
+  const seen = new Set();
+  const unique = [];
+
+  for (const it of itineraries) {
+    if (!it) continue;
+    const segmentsKey = (it.segments || []).map((seg, idx) => {
+      const carrier = (seg.airline?.code || '').trim().toUpperCase();
+      const fn = (seg.flightNumber || '').trim().toUpperCase();
+      const origin = (seg.origin || '').trim().toUpperCase();
+      const dest = (seg.destination || '').trim().toUpperCase();
+      const dep = seg.departureTime ? new Date(seg.departureTime).toISOString() : '';
+      const arr = seg.arrivalTime ? new Date(seg.arrivalTime).toISOString() : '';
+      const cabin = (seg.cabinClass || '').trim().toUpperCase();
+      return `${idx}_${carrier}_${fn}_${origin}_${dest}_${dep}_${arr}_${cabin}`;
+    }).join('|');
+
+    const fareKey = `${it.pricing?.totalFare || 0}_${it.segments?.[0]?.cabinClass || 'ECONOMY'}`;
+    const key = `${segmentsKey}#${fareKey}`;
+
+    if (!seen.has(key)) {
+      seen.add(key);
+      unique.push(it);
+    }
+  }
+
+  return unique;
 }
 
 function buildClientResponse(direct = [], layovers = [], paxCounts = {}) {
@@ -113,7 +145,10 @@ function buildClientResponse(direct = [], layovers = [], paxCounts = {}) {
     .map(pair => formatItinerary(pair, paxCounts))
     .filter(Boolean);
 
-  return [...formattedDirect, ...formattedLayovers]
+  const combined = [...formattedDirect, ...formattedLayovers];
+  const deduplicated = deduplicateItineraries(combined);
+
+  return deduplicated
     .sort((a, b) => a.pricing.totalFare - b.pricing.totalFare || a.totalDuration - b.totalDuration)
     .slice(0, MAX_RESULTS_PER_LEG);
 }

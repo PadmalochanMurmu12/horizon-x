@@ -1,9 +1,10 @@
 const { Sequelize } = require('sequelize');
-const path = require('path');
+const { DB_STORAGE } = require('./env');
 
+// Same SQLite sandbox database for both DEV and PROD sandbox deployments
 const sequelize = new Sequelize({
   dialect: 'sqlite',
-  storage: path.join(__dirname, '../database.sqlite'),
+  storage: DB_STORAGE,
   logging: false
 });
 

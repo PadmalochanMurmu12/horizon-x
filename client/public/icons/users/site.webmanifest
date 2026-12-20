@@ -1,0 +1,23 @@
+{
+  "name": "Horizon-X Flights",
+  "short_name": "Horizon-X",
+  "description": "Search, compare, and book flights with Horizon-X.",
+  "start_url": "/",
+  "display": "standalone",
+  "background_color": "#fbf9f8",
+  "theme_color": "#0066FF",
+  "icons": [
+    {
+      "src": "/icons/users/icon-192.png",
+      "sizes": "192x192",
+      "type": "image/png",
+      "purpose": "any maskable"
+    },
+    {
+      "src": "/icons/users/icon-512.png",
+      "sizes": "512x512",
+      "type": "image/png",
+      "purpose": "any maskable"
+    }
+  ]
+}

@@ -49,7 +49,7 @@ export default function AdminLogin({ token, setToken }) {
   };
 
   return (
-    <div className="relative min-h-screen flex items-center justify-center bg-slate-50 dark:bg-slate-950 font-sans antialiased selection:bg-blue-100 selection:text-blue-800 dark:selection:bg-blue-900 dark:selection:text-blue-200 transition-colors duration-300">
+    <div className="relative min-h-screen flex items-center justify-center bg-background font-sans antialiased selection:bg-blue-100 selection:text-blue-800 dark:selection:bg-blue-900 dark:selection:text-blue-200 transition-colors duration-300">
       
       {/* ==========================================
          TOP CORNER FLOATING THEME TOGGLE
@@ -106,7 +106,7 @@ export default function AdminLogin({ token, setToken }) {
               <Compass size={14} className="animate-spin" />
               <span>CLEARED FOR TAKEOFF • RUNWAY 09R</span>
             </div>
-            <p className="text-[10px] text-slate-400 tracking-widest uppercase">
+            <p className="text-[10px] text-muted-foreground tracking-widest uppercase">
               Status: Airborne &bull; Ascent: Normal &bull; Flight: Active
             </p>
           </div>
@@ -188,19 +188,19 @@ export default function AdminLogin({ token, setToken }) {
          GLASSMORPHIC ROOT OPERATIONS PANEL
          Fully dark-mode and light-mode compliant
          ========================================== */}
-      <div className={`relative z-10 w-full max-w-md p-10 bg-white dark:bg-slate-900/90 border border-slate-200 dark:border-slate-800 rounded-2xl shadow-[0_20px_50px_rgba(0,0,0,0.04)] dark:shadow-[0_20px_50px_rgba(0,0,0,0.5)] transition-all duration-300 ${
+      <div className={`relative z-10 w-full max-w-md p-10 bg-card text-card-foreground/90 border border-border rounded-2xl shadow-[0_20px_50px_rgba(0,0,0,0.04)] dark:shadow-[0_20px_50px_rgba(0,0,0,0.5)] transition-all duration-300 ${
         status === 'crash' ? 'animate-shake-heavy border-red-500 dark:border-red-500' : ''
       }`}>
         
         {/* Cockpit Emblem Header */}
         <div className="flex flex-col items-center mb-8">
-          <div className="p-3 bg-slate-50 dark:bg-slate-800/80 border border-slate-100 dark:border-slate-700/80 rounded-xl mb-3.5 text-slate-800 dark:text-blue-400 shadow-sm">
+          <div className="p-3 bg-secondary/70 border border-border rounded-xl mb-3.5 text-[#0066FF] dark:text-[#3B82F6] shadow-sm">
             <ShieldCheck size={26} strokeWidth={2} />
           </div>
-          <h2 className="text-lg font-black tracking-[0.3em] text-slate-900 dark:text-white uppercase text-center">
-            HORIZON<span className="text-blue-600 dark:text-blue-400">-</span>X
+          <h2 className="text-lg font-black tracking-[0.3em] text-foreground uppercase text-center">
+            HORIZON<span className="text-[#0066FF] dark:text-[#3B82F6]">-</span>X
           </h2>
-          <p className="text-[10px] text-slate-400 dark:text-slate-500 font-mono tracking-widest mt-1 uppercase">
+          <p className="text-[10px] text-muted-foreground font-mono tracking-widest mt-1 uppercase">
             Admin Panel
           </p>
         </div>
@@ -224,17 +224,17 @@ export default function AdminLogin({ token, setToken }) {
         {/* Authentication Form */}
         <form onSubmit={handleSignIn} className="space-y-5">
           <div>
-            <label className="block text-[10px] font-mono uppercase tracking-[0.2em] text-slate-500 dark:text-slate-400 mb-2 font-bold">
+            <label className="block text-[10px] font-mono uppercase tracking-[0.2em] text-muted-foreground mb-2 font-bold">
               Email Address
             </label>
             <div className="relative">
-              <User size={15} className="absolute left-3.5 top-1/2 -translate-y-1/2 text-slate-400 dark:text-slate-500" />
+              <User size={15} className="absolute left-3.5 top-1/2 -translate-y-1/2 text-muted-foreground" />
               <input 
                 type="text" 
                 value={username} 
                 onChange={e => setUsername(e.target.value)} 
-                className="w-full bg-slate-50 dark:bg-slate-950/80 border border-slate-200/80 dark:border-slate-800 pl-11 pr-4 py-3 rounded-xl text-sm text-slate-800 dark:text-white placeholder-slate-400 dark:placeholder-slate-600 focus:outline-none focus:border-blue-500 dark:focus:border-blue-400 focus:bg-white dark:focus:bg-slate-950 focus:ring-4 focus:ring-blue-500/10 transition font-mono" 
-                placeholder="admin@horizonx.com"
+                className="w-full bg-background border border-border pl-11 pr-4 py-3 rounded-xl text-sm text-foreground placeholder:text-muted-foreground focus:outline-none focus:border-[#0066FF] dark:focus:border-[#3B82F6] focus:bg-card focus:ring-2 focus:ring-ring/25 transition font-mono" 
+                placeholder="Enter admin email"
                 required 
               />
             </div>
@@ -242,24 +242,24 @@ export default function AdminLogin({ token, setToken }) {
 
           <div>
             <div className="flex items-center justify-between mb-2">
-              <label className="block text-[10px] font-mono uppercase tracking-[0.2em] text-slate-500 dark:text-slate-400 font-bold">
+              <label className="block text-[10px] font-mono uppercase tracking-[0.2em] text-muted-foreground font-bold">
                 Password
               </label>
               <button
                 type="button"
                 onClick={() => navigate('/admin/forgot-password')}
-                className="text-[11px] font-mono text-blue-600 dark:text-blue-400 hover:underline cursor-pointer"
+                className="border-0 bg-transparent p-0 shadow-none outline-none text-xs font-medium text-[#0066FF] dark:text-[#3B82F6] hover:underline focus-visible:underline cursor-pointer"
               >
                 Forgot Password?
               </button>
             </div>
             <div className="relative">
-              <Lock size={15} className="absolute left-3.5 top-1/2 -translate-y-1/2 text-slate-400 dark:text-slate-500" />
+              <Lock size={15} className="absolute left-3.5 top-1/2 -translate-y-1/2 text-muted-foreground" />
               <input 
                 type="password" 
                 value={password} 
                 onChange={e => setPassword(e.target.value)} 
-                className="w-full bg-slate-50 dark:bg-slate-950/80 border border-slate-200/80 dark:border-slate-800 pl-11 pr-4 py-3 rounded-xl text-sm text-slate-800 dark:text-white placeholder-slate-400 dark:placeholder-slate-600 focus:outline-none focus:border-blue-500 dark:focus:border-blue-400 focus:bg-white dark:focus:bg-slate-950 focus:ring-4 focus:ring-blue-500/10 transition font-mono" 
+                className="w-full bg-background border border-border pl-11 pr-4 py-3 rounded-xl text-sm text-foreground placeholder:text-muted-foreground focus:outline-none focus:border-[#0066FF] dark:focus:border-[#3B82F6] focus:bg-card focus:ring-2 focus:ring-ring/25 transition font-mono" 
                 placeholder="••••••••"
                 required 
               />
@@ -269,7 +269,7 @@ export default function AdminLogin({ token, setToken }) {
           <button 
             type="submit" 
             disabled={status !== 'idle'} 
-            className="w-full mt-2 bg-slate-900 hover:bg-slate-800 dark:bg-blue-600 dark:hover:bg-blue-500 text-white py-3.5 rounded-xl text-xs font-bold uppercase tracking-[0.15em] shadow-md hover:shadow-lg disabled:opacity-50 transition-all duration-200 flex items-center justify-center gap-2 cursor-pointer"
+            className="w-full mt-2 bg-[#0066FF] hover:bg-[#0052CC] dark:bg-[#3B82F6] dark:hover:bg-[#2563EB] text-white py-3.5 rounded-xl text-xs font-bold uppercase tracking-[0.15em] shadow-md hover:shadow-lg disabled:opacity-50 transition-all duration-200 flex items-center justify-center gap-2 cursor-pointer"
           >
             <span>Enter Cockpit</span>
             <Plane size={13} className="rotate-0 translate-y-[-0.5px]" />
@@ -280,8 +280,8 @@ export default function AdminLogin({ token, setToken }) {
       {/* ==========================================
          COMPACT SLEEK FOOTER
          ========================================== */}
-      <footer className="absolute bottom-0 left-0 right-0 z-20 py-2.5 px-6 bg-white/95 dark:bg-slate-950/85 backdrop-blur-md border-t border-slate-200 dark:border-slate-800 transition-colors">
-        <div className="max-w-7xl mx-auto flex flex-col sm:flex-row justify-between items-center gap-2 text-[11px] text-slate-700 dark:text-slate-300 font-medium">
+      <footer className="absolute bottom-0 left-0 right-0 z-20 py-2.5 px-6 bg-card/95 text-card-foreground backdrop-blur-md border-t border-border transition-colors">
+        <div className="max-w-7xl mx-auto flex flex-col sm:flex-row justify-between items-center gap-2 text-[11px] text-foreground font-medium">
           <div className="flex items-center gap-2">
             <span className="font-bold text-[#005cab] dark:text-blue-400">
               Horizon<span className="text-blue-500">-X</span>

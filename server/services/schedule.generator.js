@@ -271,8 +271,8 @@ async function ensureFlightSchedules({ origin, destination, travelDate }) {
     }
   });
 
-  if (existingCount >= 3) {
-    // Route already well-serviced for this travel date
+  if (existingCount > 0) {
+    // Route already serviced for this travel date
     return;
   }
 

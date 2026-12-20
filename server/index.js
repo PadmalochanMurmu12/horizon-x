@@ -1,4 +1,7 @@
-require('dotenv').config();
+const env = require('./config/env');
+const { initSentry, Sentry } = require('./config/sentry');
+initSentry();
+
 const express = require('express');
 const cors    = require('cors');
 const bcrypt  = require('bcryptjs');
@@ -28,14 +31,20 @@ const bookingController = require('./controllers/booking.controller');
 const checkoutController = require('./controllers/checkout.controller');
 const flightStatusController = require('./controllers/flightStatus.controller');
 
-const app  = express();
-const PORT = process.env.PORT || 5000;
-const JWT_SECRET      = process.env.JWT_SECRET;
-const ADMIN_USERNAME  = process.env.ADMIN_USERNAME;
-const ADMIN_PASSWORD  = process.env.ADMIN_PASSWORD;
-const MOCK_EMAIL_OTP  = process.env.MOCK_EMAIL_OTP || '1111';
-const MOCK_PHONE_OTP  = process.env.MOCK_PHONE_OTP || '2222';
-const MOCK_OTP        = process.env.MOCK_OTP || '1234';
+const app = express();
+const {
+  PORT,
+  NODE_ENV,
+  JWT_SECRET,
+  ADMIN_USERNAME,
+  ADMIN_PASSWORD,
+  MOCK_EMAIL_OTP,
+  MOCK_PHONE_OTP,
+  MOCK_OTP,
+  DEFAULT_PASSENGER_PASSWORD,
+  CORS_ALLOWED_ORIGINS,
+  SENTRY_DSN
+} = env;
 
 // ─── Admin password hash caching ─────────────────────────────────────────────
 let _adminPwHash = null;
@@ -85,9 +94,25 @@ app.use('/api-docs', swaggerUi.serve, swaggerUi.setup(swaggerSpec));
 // GLOBAL MIDDLEWARE STACK
 // ==========================================
 app.disable('etag');
+app.disable('x-powered-by');
 
-// Restrict CORS to authorized client origin
-app.use(cors({ origin: process.env.CLIENT_ORIGIN || 'http://localhost:5173' }));
+// Restrict CORS strictly to origins listed in server/.env (CORS_ALLOWED_ORIGINS / CLIENT_ORIGIN)
+app.use(cors({
+  origin: (origin, callback) => {
+    // Allow non-browser requests with no Origin header (curl, server-to-server, webhooks, Jest/Supertest)
+    if (!origin) {
+      return callback(null, true);
+    }
+    const normalizedOrigin = String(origin).trim().replace(/\/+$/, '');
+    if (CORS_ALLOWED_ORIGINS.includes(normalizedOrigin)) {
+      return callback(null, true);
+    }
+    const corsError = new Error('Origin is not permitted by CORS policy.');
+    corsError.statusCode = 403;
+    return callback(corsError);
+  },
+  credentials: true
+}));
 
 // ==========================================
 // STRIPE ASYNCHRONOUS WEBHOOK DISPATCH
@@ -252,10 +277,10 @@ app.get('/api/airports', async (req, res) => {
  *             properties:
  *               username:
  *                 type: string
- *                 example: admin@horizonx.com
+ *                 description: Configured administrator email (ADMIN_USERNAME)
  *               password:
  *                 type: string
- *                 example: Test@1234
+ *                 description: Configured administrator password (ADMIN_PASSWORD)
  *     responses:
  *       200:
  *         description: Ground Control access granted
@@ -301,7 +326,7 @@ app.post('/api/admin/login', async (req, res) => {
  *             properties:
  *               email:
  *                 type: string
- *                 example: admin@horizonx.com
+ *                 description: Registered administrator email (ADMIN_USERNAME)
  *     responses:
  *       200:
  *         description: Reset code dispatched
@@ -346,13 +371,13 @@ app.post('/api/admin/forgot-password', async (req, res) => {
  *             properties:
  *               email:
  *                 type: string
- *                 example: admin@horizonx.com
+ *                 description: Registered administrator email (ADMIN_USERNAME)
  *               otp:
  *                 type: string
- *                 example: "1234"
+ *                 description: 4-digit security code configured via MOCK_OTP
  *               newPassword:
  *                 type: string
- *                 example: NewAdminPass@123
+ *                 description: New administrator password (min 8 chars with a number)
  *     responses:
  *       200:
  *         description: Password updated
@@ -633,12 +658,10 @@ app.delete('/api/admin/bookings/:pnr', adminAuthMiddleware, bookingController.de
  *                 example: Indian
  *               emailOtp:
  *                 type: string
- *                 description: "Mock sandbox code — 1111"
- *                 example: "1111"
+ *                 description: "4-digit email verification code configured via MOCK_EMAIL_OTP"
  *               phoneOtp:
  *                 type: string
- *                 description: "Mock sandbox code — 2222"
- *                 example: "2222"
+ *                 description: "4-digit phone verification code configured via MOCK_PHONE_OTP"
  *     responses:
  *       201:
  *         description: Passenger onboarded successfully
@@ -668,10 +691,10 @@ app.post('/api/auth/register', async (req, res) => {
       });
     }
 
-    // Static Mock OTP verification (1111 for Email, 2222 for Phone)
+    // Environment-configured OTP verification (MOCK_EMAIL_OTP, MOCK_PHONE_OTP)
     if (!emailOtp || !phoneOtp || emailOtp.length !== 4 || phoneOtp.length !== 4) {
       return res.status(400).json({
-        error: 'Security clearance failed: Both your Email and Phone verification codes must be exactly 4 digits. (Sandbox clearance: Email 1111, Phone 2222)'
+        error: 'Security clearance failed: Both your Email and Phone verification codes must be exactly 4 digits.'
       });
     }
     if (emailOtp === phoneOtp) {
@@ -681,7 +704,7 @@ app.post('/api/auth/register', async (req, res) => {
     }
     if (emailOtp !== MOCK_EMAIL_OTP || phoneOtp !== MOCK_PHONE_OTP) {
       return res.status(401).json({
-        error: 'Security clearance failed: Incorrect verification codes. Please enter sandbox dispatch codes: 1111 for Email and 2222 for Phone.'
+        error: 'Security clearance failed: Incorrect Email or Phone verification code.'
       });
     }
 
@@ -834,10 +857,10 @@ app.post('/api/auth/forgot-password', async (req, res) => {
  *                 example: john@example.com
  *               emailOtp:
  *                 type: string
- *                 example: "1111"
+ *                 description: "4-digit email verification code configured via MOCK_EMAIL_OTP"
  *               phoneOtp:
  *                 type: string
- *                 example: "2222"
+ *                 description: "4-digit phone verification code configured via MOCK_PHONE_OTP"
  *               newPassword:
  *                 type: string
  *                 example: NewPassword@123
@@ -884,6 +907,20 @@ app.post('/api/auth/reset-password', async (req, res) => {
   }
 });
 
+const OTP_RESEND_COOLDOWN_MS = 60 * 1000;
+const OTP_MAX_RESENDS = 2;
+const OTP_SESSION_TTL_MS = 15 * 60 * 1000;
+const otpRateLimitStore = new Map();
+
+const getOtpRateKey = ({ identifier, email, phone }) => {
+  const mailPart = email ? String(email).trim().toLowerCase() : '';
+  const phonePart = phone ? String(phone).trim().replace(/\D/g, '') : '';
+  if (mailPart || phonePart) {
+    return `guest:${mailPart}|${phonePart}`;
+  }
+  return `id:${String(identifier || '').trim().toLowerCase()}`;
+};
+
 /**
  * @openapi
  * /api/auth/send-otp:
@@ -894,17 +931,66 @@ app.post('/api/auth/reset-password', async (req, res) => {
  */
 app.post('/api/auth/send-otp', async (req, res) => {
   try {
-    const { identifier, email, phone } = req.body;
+    const { identifier, email, phone, countryCode } = req.body;
     const target = identifier || email || phone;
     if (!target || !String(target).trim()) {
       return res.status(400).json({ error: 'Please enter your email or phone number to receive a verification code.' });
     }
+
+    const now = Date.now();
+    const rateKey = getOtpRateKey({ identifier, email, phone });
+    let entry = otpRateLimitStore.get(rateKey);
+    if (entry && now - entry.createdAt > OTP_SESSION_TTL_MS) {
+      otpRateLimitStore.delete(rateKey);
+      entry = null;
+    }
+
+    if (entry) {
+      const elapsedMs = now - entry.lastSentAt;
+      if (entry.resendsUsed >= OTP_MAX_RESENDS) {
+        const retryAfterSeconds = elapsedMs < OTP_RESEND_COOLDOWN_MS
+          ? Math.max(1, Math.ceil((OTP_RESEND_COOLDOWN_MS - elapsedMs) / 1000))
+          : 60;
+        return res.status(429).json({
+          error: 'Maximum OTP resend limit reached (2/2). Please wait 1 minute before requesting a new OTP.',
+          retryAfterSeconds,
+          resendsUsed: entry.resendsUsed,
+          maxResends: OTP_MAX_RESENDS,
+          resendsRemaining: 0
+        });
+      }
+
+      if (elapsedMs < OTP_RESEND_COOLDOWN_MS) {
+        const retryAfterSeconds = Math.max(1, Math.ceil((OTP_RESEND_COOLDOWN_MS - elapsedMs) / 1000));
+        return res.status(429).json({
+          error: `Please wait ${retryAfterSeconds}s before requesting a new OTP.`,
+          retryAfterSeconds,
+          resendsUsed: entry.resendsUsed,
+          maxResends: OTP_MAX_RESENDS,
+          resendsRemaining: Math.max(0, OTP_MAX_RESENDS - entry.resendsUsed)
+        });
+      }
+    }
+
+    const nextEntry = entry
+      ? { createdAt: entry.createdAt, lastSentAt: now, resendsUsed: entry.resendsUsed + 1 }
+      : { createdAt: now, lastSentAt: now, resendsUsed: 0 };
+    otpRateLimitStore.set(rateKey, nextEntry);
+
     const cleanId = String(target).trim();
-    const destination = (email && phone) ? `${email} and +91 ${phone}` : cleanId;
-    return res.status(200).json({
-      message: `4-digit verification code sent successfully to ${destination}.`,
-      mockOtp: MOCK_OTP || '1234'
-    });
+    const dial = countryCode ? String(countryCode).trim() : '+91';
+    const destination = (email && phone) ? `${email} and ${dial} ${phone}` : cleanId;
+    const responsePayload = {
+      message: `4-digit verification codes sent successfully to ${destination}.`,
+      cooldownSeconds: Math.round(OTP_RESEND_COOLDOWN_MS / 1000),
+      resendsUsed: nextEntry.resendsUsed,
+      maxResends: OTP_MAX_RESENDS,
+      resendsRemaining: Math.max(0, OTP_MAX_RESENDS - nextEntry.resendsUsed)
+    };
+    if (NODE_ENV === 'test') {
+      responsePayload.mockOtp = MOCK_OTP;
+    }
+    return res.status(200).json(responsePayload);
   } catch (error) {
     res.status(500).json({ error: 'Failed to dispatch verification code. Please try again.' });
   }
@@ -920,7 +1006,7 @@ app.post('/api/auth/send-otp', async (req, res) => {
  */
 app.post('/api/auth/otp-login', async (req, res) => {
   try {
-    let { identifier, email, phone, otp, firstName, lastName } = req.body;
+    let { identifier, email, phone, otp, emailOtp, phoneOtp, firstName, lastName } = req.body;
 
     if (!identifier && (email || phone)) {
       identifier = email || phone;
@@ -929,21 +1015,33 @@ app.post('/api/auth/otp-login', async (req, res) => {
     if (!identifier && !email && !phone) {
       return res.status(400).json({ error: 'Email or phone number is required.' });
     }
-    if (!otp) {
-      return res.status(400).json({ error: '4-digit OTP is required.' });
+
+    const isDualOtpFlow = emailOtp !== undefined || phoneOtp !== undefined;
+    if (isDualOtpFlow) {
+      const cleanEmailOtp = String(emailOtp || '').trim();
+      const cleanPhoneOtp = String(phoneOtp || '').trim();
+      if (!/^\d{4}$/.test(cleanEmailOtp) || !/^\d{4}$/.test(cleanPhoneOtp)) {
+        return res.status(400).json({ error: 'Please enter both the 4-digit phone OTP and 4-digit email OTP.' });
+      }
+      const expectedDualOtp = MOCK_OTP;
+      if (cleanEmailOtp !== expectedDualOtp || cleanPhoneOtp !== expectedDualOtp) {
+        return res.status(401).json({ error: 'Invalid or incorrect 4-digit phone or email OTP. Please verify both codes and try again.' });
+      }
+    } else {
+      if (!otp) {
+        return res.status(400).json({ error: '4-digit OTP is required.' });
+      }
+
+      const cleanOtp = String(otp).trim();
+      const validCodes = [MOCK_OTP, MOCK_EMAIL_OTP, MOCK_PHONE_OTP].filter(Boolean);
+
+      if (!validCodes.includes(cleanOtp)) {
+        return res.status(401).json({ error: 'Invalid or incorrect 4-digit OTP. Please verify the code and try again.' });
+      }
     }
 
-    const cleanOtp = String(otp).trim();
-    const validCodes = [
-      String(MOCK_OTP || '').trim(),
-      String(MOCK_EMAIL_OTP || '').trim(),
-      String(MOCK_PHONE_OTP || '').trim(),
-      '1234', '1111', '2222'
-    ].filter(Boolean);
-
-    if (!validCodes.includes(cleanOtp)) {
-      return res.status(401).json({ error: 'Invalid or incorrect 4-digit OTP. Please verify the code and try again.' });
-    }
+    // Clear OTP rate limit bucket on successful verification
+    otpRateLimitStore.delete(getOtpRateKey({ identifier, email, phone }));
 
     let targetEmail = email ? String(email).trim().toLowerCase() : null;
     let targetPhone = phone ? String(phone).trim().replace(/\D/g, '').slice(-10) : null;
@@ -967,7 +1065,7 @@ app.post('/api/auth/otp-login', async (req, res) => {
     }
 
     if (!user) {
-      const defaultPassword = await bcrypt.hash('Passenger@123', 10);
+      const defaultPassword = await bcrypt.hash(DEFAULT_PASSENGER_PASSWORD, 10);
       const safeEmail = targetEmail || `pax_${targetPhone || Date.now()}@horizonx.com`;
       const safePhone = targetPhone || `98${Math.floor(10000000 + Math.random() * 90000000)}`;
       const safeFirstName = firstName || (targetEmail ? targetEmail.split('@')[0] : 'Passenger');
@@ -1022,7 +1120,8 @@ app.post('/api/auth/otp-login', async (req, res) => {
         firstName: user.firstName,
         lastName: user.lastName,
         email: user.email,
-        phone: user.phone
+        phone: user.phone,
+        walletBalance: Number(user.walletBalance || 0)
       }
     });
   } catch (error) {
@@ -1232,14 +1331,55 @@ app.delete('/api/users', authMiddleware, async (req, res) => {
       message: 'Your Horizon-X passenger account has been decommissioned. We hope to welcome you aboard again in the future.'
     });
   } catch (error) {
+    if (process.env.SENTRY_DSN) Sentry.captureException(error);
     res.status(500).json({ error: 'Encountered unexpected turbulence while decommissioning your account.' });
   }
+});
+
+// Sentry Global Error Handler middleware if initialized
+if (SENTRY_DSN && typeof Sentry.setupExpressErrorHandler === 'function') {
+  Sentry.setupExpressErrorHandler(app);
+}
+
+// Serve static frontend assets from client/dist if built
+const path = require('path');
+const fs = require('fs');
+const clientDist = path.join(__dirname, '../client/dist');
+if (fs.existsSync(clientDist)) {
+  app.use(express.static(clientDist));
+  app.use((req, res, next) => {
+    if (req.method !== 'GET' || req.path.startsWith('/api') || req.path.startsWith('/api-docs')) return next();
+    res.sendFile(path.join(clientDist, 'index.html'));
+  });
+}
+
+// Centralized JSON Error Handler (prevents HTML stack traces / internal path leaks)
+app.use((err, _req, res, _next) => {
+  if (res.headersSent) {
+    return;
+  }
+  if (err && err.type === 'entity.parse.failed') {
+    return res.status(400).json({
+      success: false,
+      error: 'Malformed JSON request payload.'
+    });
+  }
+  const statusCode = err && Number.isInteger(err.statusCode)
+    ? err.statusCode
+    : (err && Number.isInteger(err.status) ? err.status : 500);
+  const safeMessage = statusCode >= 500
+    ? 'An unexpected internal error occurred. Please try again shortly.'
+    : (err.message || 'Request could not be processed.');
+  return res.status(statusCode).json({
+    success: false,
+    error: safeMessage
+  });
 });
 
 // ==========================================
 // ENGINE BOOTSTRAPPER
 // ==========================================
-if (process.env.NODE_ENV !== 'test') {
+if (NODE_ENV !== 'test') {
   sequelize.sync({ force: false })
     .then(async () => {
       console.log('✅ Aviation database structures synchronised.');

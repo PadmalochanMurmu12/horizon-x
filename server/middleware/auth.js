@@ -1,5 +1,5 @@
 const jwt = require('jsonwebtoken');
-const JWT_SECRET = process.env.JWT_SECRET || 'horizon_x_secret_key';
+const { JWT_SECRET } = require('../config/env');
 
 /**
  * authMiddleware

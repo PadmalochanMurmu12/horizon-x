@@ -2,18 +2,20 @@ const express = require('express');
 const router = express.Router();
 const bookingController = require('../controllers/booking.controller');
 const checkoutController = require('../controllers/checkout.controller');
+const cancellationController = require('../controllers/cancellation.controller');
+const { authMiddleware } = require('../middleware/auth');
 
 /**
  * @openapi
  * /api/bookings:
  *   get:
  *     summary: Retrieve passenger bookings grouped by journey status
- *     description: Returns card formatted current (today), future (upcoming), past, and cancelled journeys.
+ *     description: Returns card formatted current (today), future (upcoming), past, and cancelled journeys strictly scoped to authenticated user.
  *     tags:
  *       - Checkout & Bookings
  */
-router.get('/', bookingController.getMyBookings);
-router.get('/my-bookings', bookingController.getMyBookings);
+router.get('/', authMiddleware, bookingController.getMyBookings);
+router.get('/my-bookings', authMiddleware, bookingController.getMyBookings);
 
 /**
  * @openapi
@@ -57,6 +59,7 @@ router.get('/:pnr', checkoutController.getBookingByPnr);
  */
 router.put('/:pnr/complete', bookingController.markBookingCompleted);
 router.post('/:pnr/complete', bookingController.markBookingCompleted);
+router.post('/:pnr/cancel', authMiddleware, cancellationController.cancelBooking);
 router.delete('/:pnr', bookingController.deleteBooking);
 
 module.exports = router;
