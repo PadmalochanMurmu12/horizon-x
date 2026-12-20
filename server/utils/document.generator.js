@@ -11,39 +11,81 @@ function formatFlightDateTime(dateInput) {
   if (!dateInput) return 'TBA';
   const d = new Date(dateInput);
   if (isNaN(d.getTime())) return String(dateInput).replace(/\s*UTC/gi, '').trim();
-  const dateStr = d.toLocaleDateString('en-GB', { day: '2-digit', month: 'short', year: 'numeric' });
+  const dateStr = d.toLocaleDateString('en-GB', { day: '2-digit', month: 'short', year: 'numeric', timeZone: 'UTC' });
   const timeStr = d.toLocaleTimeString('en-GB', { hour: '2-digit', minute: '2-digit', timeZone: 'UTC' });
   return `${dateStr}, ${timeStr}`;
 }
 
 const AIRPORT_DIRECTORY = {
-  DEL: { city: 'Delhi', name: 'Indira Gandhi International Airport', terminal: 'T3' },
-  BLR: { city: 'Bengaluru', name: 'Kempegowda International Airport', terminal: 'T2' },
-  BOM: { city: 'Mumbai', name: 'Chhatrapati Shivaji Maharaj Intl Airport', terminal: 'T2' },
-  MAA: { city: 'Chennai', name: 'Chennai International Airport', terminal: 'T1' },
-  CCU: { city: 'Kolkata', name: 'Netaji Subhash Chandra Bose Intl Airport', terminal: 'T1' },
-  HYD: { city: 'Hyderabad', name: 'Rajiv Gandhi International Airport', terminal: 'T1' },
-  AMD: { city: 'Ahmedabad', name: 'Sardar Vallabhbhai Patel Intl Airport', terminal: 'T1' },
-  GOI: { city: 'Goa', name: 'Dabolim Airport', terminal: 'T1' },
-  GOX: { city: 'Goa', name: 'Manohar International Airport', terminal: 'T1' },
-  COK: { city: 'Kochi', name: 'Cochin International Airport', terminal: 'T3' },
-  PNQ: { city: 'Pune', name: 'Pune Airport', terminal: 'T1' },
-  JAI: { city: 'Jaipur', name: 'Jaipur International Airport', terminal: 'T2' },
-  LKO: { city: 'Lucknow', name: 'Chaudhary Charan Singh Intl Airport', terminal: 'T3' },
-  GAU: { city: 'Guwahati', name: 'Lokpriya Gopinath Bordoloi Intl Airport', terminal: 'T1' }
+  DEL: { city: 'Delhi', name: 'Indira Gandhi International Airport', terminal: 'Terminal 3', shortTerm: 'T3' },
+  BLR: { city: 'Bengaluru', name: 'Kempegowda International Airport', terminal: 'Terminal 2', shortTerm: 'T2' },
+  BOM: { city: 'Mumbai', name: 'Chhatrapati Shivaji Maharaj Intl Airport', terminal: 'Terminal 2', shortTerm: 'T2' },
+  MAA: { city: 'Chennai', name: 'Chennai International Airport', terminal: 'Terminal 1', shortTerm: 'T1' },
+  CCU: { city: 'Kolkata', name: 'Netaji Subhash Chandra Bose Intl Airport', terminal: 'Terminal 2', shortTerm: 'T2' },
+  HYD: { city: 'Hyderabad', name: 'Rajiv Gandhi International Airport', terminal: 'Terminal 1', shortTerm: 'T1' },
+  AMD: { city: 'Ahmedabad', name: 'Sardar Vallabhbhai Patel Intl Airport', terminal: 'Terminal 1', shortTerm: 'T1' },
+  GOI: { city: 'Goa (Dabolim)', name: 'Dabolim Airport', terminal: 'Terminal 1', shortTerm: 'T1' },
+  GOX: { city: 'Goa (Mopa)', name: 'Manohar International Airport', terminal: 'Terminal 1', shortTerm: 'T1' },
+  COK: { city: 'Kochi', name: 'Cochin International Airport', terminal: 'Terminal 3', shortTerm: 'T3' },
+  PNQ: { city: 'Pune', name: 'Pune Airport', terminal: 'Terminal 1', shortTerm: 'T1' },
+  JAI: { city: 'Jaipur', name: 'Jaipur International Airport', terminal: 'Terminal 2', shortTerm: 'T2' },
+  LKO: { city: 'Lucknow', name: 'Chaudhary Charan Singh Intl Airport', terminal: 'Terminal 3', shortTerm: 'T3' },
+  GAU: { city: 'Guwahati', name: 'Lokpriya Gopinath Bordoloi Intl Airport', terminal: 'Terminal 1', shortTerm: 'T1' }
 };
+
+/**
+ * Resolves carrier- and airport-aware terminal assignment across Indian domestic/hub airports
+ * so flight search, checkout, E-tickets, check-in, and boarding passes stay 100% consistent.
+ */
+function resolveTerminalByAirportAndCarrier(airportCode, airlineCode = '') {
+  const code = String(airportCode || 'DEL').trim().toUpperCase();
+  const carrier = String(airlineCode || '').trim().toUpperCase();
+
+  if (code === 'DEL') {
+    if (['6E', 'SG'].includes(carrier)) return 'Terminal 1';
+    if (['QP', 'G8'].includes(carrier)) return 'Terminal 2';
+    return 'Terminal 3';
+  }
+  if (code === 'BLR') {
+    if (['6E', 'QP', 'SG', '9I', 'S5'].includes(carrier)) return 'Terminal 1';
+    return 'Terminal 2';
+  }
+  if (code === 'BOM') {
+    if (['6E', 'QP', 'SG', 'G8'].includes(carrier)) return 'Terminal 1';
+    return 'Terminal 2';
+  }
+
+  return AIRPORT_DIRECTORY[code]?.terminal || 'Terminal 1';
+}
+
+/**
+ * Normalizes a terminal label into full aviation display format (e.g., "T3" -> "Terminal 3").
+ */
+function formatTerminalLabel(terminalValue, fallback = 'Terminal 3') {
+  if (!terminalValue || typeof terminalValue !== 'string') return fallback;
+  const trimmed = terminalValue.trim();
+  if (!trimmed) return fallback;
+  const shortMatch = trimmed.match(/^T(\d+[A-Z]?)$/i);
+  if (shortMatch) return `Terminal ${shortMatch[1].toUpperCase()}`;
+  return trimmed;
+}
 
 /**
  * Normalizes leg sector properties whether structured from inventory segments or booking JSON.
  */
-function normalizeSector(leg) {
+function normalizeSector(leg = {}) {
   const origin = (leg.originAirportCode || leg.origin || 'DEL').toUpperCase();
-  const originInfo = AIRPORT_DIRECTORY[origin] || { city: leg.originCity || origin, name: `${origin} Airport`, terminal: 'T1' };
+  const destination = (leg.destinationAirportCode || leg.destination || 'BLR').toUpperCase();
+  const airlineCode = (leg.airlineCode || leg.airline?.code || (leg.flightNumber ? String(leg.flightNumber).split('-')[0] : '') || '6E').toUpperCase();
+
+  const originDefaultTerminal = resolveTerminalByAirportAndCarrier(origin, airlineCode);
+  const destDefaultTerminal = resolveTerminalByAirportAndCarrier(destination, airlineCode);
+
+  const originInfo = AIRPORT_DIRECTORY[origin] || { city: leg.originCity || origin, name: `${origin} Airport`, terminal: originDefaultTerminal, shortTerm: 'T1' };
+  const destInfo = AIRPORT_DIRECTORY[destination] || { city: leg.destinationCity || destination, name: `${destination} Airport`, terminal: destDefaultTerminal, shortTerm: 'T2' };
   const originCityName = leg.originCity || originInfo.city;
   const originLabel = `${origin} (${originCityName})`;
 
-  const destination = (leg.destinationAirportCode || leg.destination || 'BLR').toUpperCase();
-  const destInfo = AIRPORT_DIRECTORY[destination] || { city: leg.destinationCity || destination, name: `${destination} Airport`, terminal: 'T1' };
   const destCityName = leg.destinationCity || destInfo.city;
   const destinationLabel = `${destination} (${destCityName})`;
 
@@ -59,15 +101,18 @@ function normalizeSector(leg) {
   return {
     flightNumber: leg.flightNumber || 'HX-1001',
     airline: leg.airline?.name || leg.airlineName || 'Horizon-X Partner',
-    airlineCode: leg.airlineCode || leg.airline?.code || '6E',
+    airlineCode,
     aircraft: leg.aircraft || 'Airbus A320-200',
     origin,
     originCity: originCityName,
     originAirportName: originInfo.name,
+    originTerminal: formatTerminalLabel(leg.originTerminal || leg.departureTerminal, originDefaultTerminal),
+    originGate: leg.originGate || null,
     originLabel,
     destination,
     destinationCity: destCityName,
     destinationAirportName: destInfo.name,
+    destinationTerminal: formatTerminalLabel(leg.destinationTerminal || leg.arrivalTerminal, destDefaultTerminal),
     destinationLabel,
     rawDepartureTime: rawDep,
     rawArrivalTime: rawArr,
@@ -75,6 +120,45 @@ function normalizeSector(leg) {
     arrivalTime: formatFlightDateTime(rawArr),
     durationMinutes: durationMinutes || 120,
     baggageAllowance: leg.baggage || leg.baggageAllowance || '15kg Check-in • 7kg Cabin'
+  };
+}
+
+/**
+ * Resolves single-source-of-truth departure logistics (Terminal, Gate, Boarding Group)
+ * used consistently across Web Check-in confirmation, Boarding Pass JSON/HTML/PDF, and E-Tickets.
+ */
+function resolveDepartureLogistics(firstLeg = {}, pnr = 'HX0000', cabinClass = 'ECONOMY', passenger = null) {
+  const firstSector = normalizeSector(firstLeg || {});
+  const originInfo = AIRPORT_DIRECTORY[firstSector.origin] || {
+    city: firstSector.originCity || firstSector.origin,
+    name: `${firstSector.origin} Airport`,
+    terminal: firstSector.originTerminal,
+    shortTerm: 'T3'
+  };
+  const destInfo = AIRPORT_DIRECTORY[firstSector.destination] || {
+    city: firstSector.destinationCity || firstSector.destination,
+    name: `${firstSector.destination} Airport`,
+    terminal: firstSector.destinationTerminal,
+    shortTerm: 'T2'
+  };
+
+  const rawPnr = String(pnr || 'HX0000').toUpperCase();
+  const gateNum = 10 + (Math.abs(rawPnr.charCodeAt(0) || 65) % 15);
+  const gateAlpha = String.fromCharCode(65 + (Math.abs(rawPnr.charCodeAt(1) || 66) % 4));
+  const deterministicGate = firstSector.originGate || `Gate ${gateNum}${gateAlpha}`;
+
+  // Authoritative sector terminal ensures E-Ticket, Check-in, and Boarding Pass always agree
+  const terminal = firstSector.originTerminal || formatTerminalLabel(passenger?.terminal, originInfo.terminal || 'Terminal 3');
+  const gate = passenger?.gate || deterministicGate;
+  const boardingGroup = passenger?.boardingGroup || (cabinClass === 'BUSINESS' || cabinClass === 'FIRST' ? 'Zone 1' : 'Zone 2');
+
+  return {
+    firstSector,
+    originInfo,
+    destInfo,
+    terminal,
+    gate,
+    boardingGroup
   };
 }
 function getJourneyClassification(booking) {
@@ -186,6 +270,9 @@ function generateFlightTicket(booking, format = 'markdown') {
     }),
     sectors: rawSectors.map((s, idx) => ({
       sectorNumber: idx + 1,
+      legLabel: (booking.tripType === 'ROUND_TRIP' && rawSectors.length >= 2)
+        ? (idx === 0 ? 'Departure' : 'Return')
+        : (rawSectors.length > 1 ? `Flight ${idx + 1}` : 'Departure'),
       flightNumber: s.flightNumber,
       airline: s.airline,
       airlineCode: s.airlineCode,
@@ -305,58 +392,98 @@ function generateBoardingPass(booking, format = 'markdown', passengerIndex = 0) 
   const journey = Array.isArray(booking.journeyDetails) ? booking.journeyDetails : [];
   const passengers = Array.isArray(booking.passengers) ? booking.passengers : [];
   const passenger = passengers[passengerIndex] || passengers[0] || { firstName: 'VALUED', lastName: 'PASSENGER' };
-  const firstSectorRaw = journey[0] || {};
-  const firstSector = normalizeSector(firstSectorRaw);
-
-  const departureDate = new Date(firstSector.rawDepartureTime || new Date());
-  const boardingDate = new Date(departureDate.getTime() - 45 * 60 * 1000); // 45 min prior
-  const gateCloseDate = new Date(departureDate.getTime() - 20 * 60 * 1000); // 20 min prior
-
-  const originInfo = AIRPORT_DIRECTORY[firstSector.origin] || { city: firstSector.origin, terminal: 'Terminal 3', shortTerm: 'T3' };
-  const destInfo = AIRPORT_DIRECTORY[firstSector.destination] || { city: firstSector.destination, terminal: 'Terminal 2', shortTerm: 'T2' };
-  const terminal = passenger.terminal || originInfo.terminal || 'Terminal 3';
-  const gate = passenger.gate || '18B';
-  const boardingGroup = passenger.boardingGroup || (booking.cabinClass === 'BUSINESS' || booking.cabinClass === 'FIRST' ? 'ZONE 1' : 'ZONE 2');
+  const passengerName = `${passenger.lastName?.toUpperCase() || 'RIVERA'} / ${passenger.firstName?.toUpperCase() || 'ALEX'} ${passenger.gender === 'FEMALE' ? 'MS' : 'MR'}`;
   const seatNumber = passenger.seatNumber || '14A';
   const ticketNumber = passenger.ticketNumber || `402-${Math.floor(1000000000 + Math.random() * 9000000000)}`;
-  const barcodeString = passenger.barcode || generateIataBcbp(passenger, firstSector, booking.pnr);
   const foodOption = passenger.foodOption || passenger.mealPreference || 'Gluten-Free Meal';
   const m = foodOption.toLowerCase();
   const ssrCode = m.includes('gluten') ? 'GFML' : m.includes('non-veg') ? 'NVML' : m.includes('asian') ? 'AVML' : m.includes('veg') ? 'VGML' : 'AVML';
+  const isRoundTrip = booking.tripType === 'ROUND_TRIP' && journey.length >= 2;
+  const safeJourney = journey.length > 0 ? journey : [{}];
+
+  const legs = safeJourney.map((sectorRaw, idx) => {
+    const logistics = resolveDepartureLogistics(
+      sectorRaw,
+      idx === 0 ? booking.pnr : `${booking.pnr}${idx}`,
+      booking.cabinClass,
+      idx === 0 ? passenger : null
+    );
+    const { firstSector, originInfo, destInfo, terminal, gate, boardingGroup } = logistics;
+    const departureDateObj = new Date(firstSector.rawDepartureTime || new Date());
+    const boardingDateObj = new Date(departureDateObj.getTime() - 45 * 60 * 1000);
+    const gateCloseDateObj = new Date(departureDateObj.getTime() - 20 * 60 * 1000);
+    const barcodeString = (idx === 0 && passenger.barcode)
+      ? passenger.barcode
+      : generateIataBcbp(passenger, firstSector, booking.pnr);
+    const legLabel = isRoundTrip
+      ? (idx === 0 ? 'Departure' : 'Return')
+      : (safeJourney.length > 1 ? `Flight ${idx + 1}` : 'Departure');
+
+    return {
+      legIndex: idx,
+      legLabel,
+      flightNumber: firstSector.flightNumber || 'SK-402',
+      carrier: firstSector.airline || 'Skybound Wings',
+      carrierCode: firstSector.airlineCode || 'SK',
+      aircraft: firstSector.aircraft || 'Airbus A321neo',
+      origin: firstSector.origin || 'DEL',
+      originCity: firstSector.originCity || originInfo.city || 'Delhi',
+      originTerminal: terminal,
+      destination: firstSector.destination || 'BLR',
+      destinationCity: firstSector.destinationCity || destInfo.city || 'Bengaluru',
+      destinationTerminal: firstSector.destinationTerminal || destInfo.terminal || 'Terminal 2',
+      departureTime: departureDateObj.toLocaleTimeString('en-GB', { hour: '2-digit', minute: '2-digit', timeZone: 'UTC' }),
+      departureDate: departureDateObj.toLocaleDateString('en-GB', { day: '2-digit', month: 'short', year: 'numeric', timeZone: 'UTC' }),
+      boardingTime: boardingDateObj.toLocaleTimeString('en-GB', { hour: '2-digit', minute: '2-digit', timeZone: 'UTC' }),
+      gateCloseTime: gateCloseDateObj.toLocaleTimeString('en-GB', { hour: '2-digit', minute: '2-digit', timeZone: 'UTC' }),
+      durationMinutes: firstSector.durationMinutes || 120,
+      terminal,
+      gate,
+      boardingGroup,
+      seatNumber,
+      barcodeString,
+      baggageTag: `SK-${Math.floor(100000 + Math.random() * 900000)}`
+    };
+  });
+
+  const primaryLeg = legs[0];
 
   const data = {
     documentType: 'OFFICIAL_BOARDING_PASS',
+    tripType: booking.tripType || 'ONEWAY',
     pnr: booking.pnr,
-    passengerName: `${passenger.lastName?.toUpperCase() || 'RIVERA'} / ${passenger.firstName?.toUpperCase() || 'ALEX'} ${passenger.gender === 'FEMALE' ? 'MS' : 'MR'}`,
-    flightNumber: firstSector.flightNumber || 'SK-402',
-    carrier: firstSector.airline || 'Skybound Wings',
-    carrierCode: firstSector.airlineCode || 'SK',
-    aircraft: firstSector.aircraft || 'Airbus A321neo',
-    origin: firstSector.origin || 'DEL',
-    originCity: firstSector.originCity || originInfo.city || 'Delhi',
-    originTerminal: originInfo.shortTerm || 'T3',
-    destination: firstSector.destination || 'BLR',
-    destinationCity: firstSector.destinationCity || destInfo.city || 'Bengaluru',
-    destinationTerminal: destInfo.shortTerm || 'T2',
-    departureTime: departureDate.toLocaleTimeString('en-GB', { hour: '2-digit', minute: '2-digit', timeZone: 'UTC' }),
-    departureDate: departureDate.toLocaleDateString('en-GB', { day: '2-digit', month: 'short', year: 'numeric' }),
-    boardingTime: boardingDate.toLocaleTimeString('en-GB', { hour: '2-digit', minute: '2-digit', timeZone: 'UTC' }),
-    gateCloseTime: gateCloseDate.toLocaleTimeString('en-GB', { hour: '2-digit', minute: '2-digit', timeZone: 'UTC' }),
-    terminal,
-    gate,
-    boardingGroup,
+    passengerName,
+    flightNumber: primaryLeg.flightNumber,
+    carrier: primaryLeg.carrier,
+    carrierCode: primaryLeg.carrierCode,
+    aircraft: primaryLeg.aircraft,
+    origin: primaryLeg.origin,
+    originCity: primaryLeg.originCity,
+    originTerminal: primaryLeg.originTerminal,
+    destination: primaryLeg.destination,
+    destinationCity: primaryLeg.destinationCity,
+    destinationTerminal: primaryLeg.destinationTerminal,
+    departureTime: primaryLeg.departureTime,
+    departureDate: primaryLeg.departureDate,
+    boardingTime: primaryLeg.boardingTime,
+    gateCloseTime: primaryLeg.gateCloseTime,
+    durationMinutes: primaryLeg.durationMinutes,
+    terminal: primaryLeg.terminal,
+    gate: primaryLeg.gate,
+    boardingGroup: primaryLeg.boardingGroup,
     seatNumber,
     cabinClass: booking.cabinClass || 'ECONOMY',
     ticketNumber,
     seqNumber: '0042',
-    barcodeString,
+    barcodeString: primaryLeg.barcodeString,
     isCheckedIn: Boolean(booking.isCheckedIn || passenger.isCheckedIn),
     foodOption,
     ssrCode,
     priorityTag: 'SKY PRIORITY',
     securityStatus: 'DOCS OK',
-    baggageTag: `SK-${Math.floor(100000 + Math.random() * 900000)}`,
-    frequentFlyer: 'SkyMiles Silver'
+    baggageTag: primaryLeg.baggageTag,
+    frequentFlyer: 'SkyMiles Silver',
+    legs
   };
 
   if (format === 'json') return data;
@@ -570,5 +697,7 @@ module.exports = {
   getJourneyClassification,
   generateFlightTicket,
   generateBoardingPass,
-  generateIataBcbp
+  generateIataBcbp,
+  resolveDepartureLogistics,
+  resolveTerminalByAirportAndCarrier
 };

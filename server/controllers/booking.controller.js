@@ -11,7 +11,7 @@ const {
   generateBoardingPassPdfBuffer
 } = require('../services/pdfRenderer.service');
 
-const JWT_SECRET = process.env.JWT_SECRET || 'horizon_x_secret_key';
+const { JWT_SECRET } = require('../config/env');
 
 /**
  * Extracts userId from Bearer token if provided.
@@ -35,31 +35,23 @@ function extractUser(req) {
  */
 async function getMyBookings(req, res) {
   try {
-    const userId = extractUser(req);
-    const { pnr, email, phone, tab } = req.query;
+    const userId = req.user?.userId || req.user?.id || extractUser(req);
+    const isAdmin = req.user?.role === 'admin';
+    const { tab } = req.query;
 
-    const whereConditions = [];
-
-    if (userId) {
-      whereConditions.push({ userId });
-    } else if (pnr) {
-      whereConditions.push({ pnr: pnr.trim().toUpperCase() });
-    } else if (email) {
-      whereConditions.push({ contactEmail: email.trim().toLowerCase() });
-    } else if (phone) {
-      whereConditions.push({ contactPhone: { [Op.like]: `%${phone.trim()}%` } });
-    } else {
-      // For development / sandbox convenience without query params, return all recent bookings
-      // so the user can easily view the cards immediately in My Bookings!
+    if (!userId && !isAdmin) {
+      return res.status(401).json({
+        success: false,
+        error: 'Unauthorized. Please sign in to view your bookings.'
+      });
     }
 
+    // Admin (Ground Control) views all non-pending passenger journeys; passengers stay strictly scoped to their own userId.
     const whereClause = {
+      ...(isAdmin ? {} : { userId }),
       status: { [Op.ne]: 'PENDING_PAYMENT' },
       paymentStatus: { [Op.ne]: 'UNPAID' }
     };
-    if (whereConditions.length > 0) {
-      whereClause[Op.and] = [{ [Op.or]: whereConditions }];
-    }
 
     const bookings = await Booking.findAll({
       where: whereClause,
@@ -77,16 +69,48 @@ async function getMyBookings(req, res) {
       const canViewTicket = true; // Permitted for Past, Current, Future, and Completed journeys
       const canViewBoardingPass = (classification === 'CURRENT' || classification === 'FUTURE') && b.status === 'CONFIRMED' && Boolean(b.isCheckedIn);
 
-      const origin = firstSector.originAirportCode || firstSector.origin || 'DEL';
-      const destination = lastSector.destinationAirportCode || lastSector.destination || 'BOM';
-      const departureTime = firstSector.departureTime || firstSector.scheduledDeparture;
-      const arrivalTime = lastSector.arrivalTime || lastSector.scheduledArrival;
+      const isRoundTrip = b.tripType === 'ROUND_TRIP' && journey.length >= 2;
+      const depSector = firstSector;
+      const retSector = isRoundTrip ? journey[journey.length - 1] : null;
 
-      let durationMinutes = firstSector.durationMinutes;
-      if (!durationMinutes && departureTime && arrivalTime) {
-        const diff = (new Date(arrivalTime) - new Date(departureTime)) / (1000 * 60);
-        if (!isNaN(diff) && diff > 0) durationMinutes = Math.round(diff);
-      }
+      const origin = depSector.originAirportCode || depSector.origin || 'DEL';
+      const destination = isRoundTrip
+        ? (depSector.destinationAirportCode || depSector.destination || 'BLR')
+        : (lastSector.destinationAirportCode || lastSector.destination || 'BOM');
+      const departureTime = depSector.departureTime || depSector.scheduledDeparture;
+      const arrivalTime = isRoundTrip
+        ? (depSector.arrivalTime || depSector.scheduledArrival)
+        : (lastSector.arrivalTime || lastSector.scheduledArrival);
+
+      const calcSectorDuration = (sector) => {
+        if (!sector) return null;
+        if (sector.durationMinutes && sector.durationMinutes > 0) return sector.durationMinutes;
+        const sDep = sector.departureTime || sector.scheduledDeparture;
+        const sArr = sector.arrivalTime || sector.scheduledArrival;
+        if (sDep && sArr) {
+          const diff = (new Date(sArr) - new Date(sDep)) / (1000 * 60);
+          if (!isNaN(diff) && diff > 0) return Math.round(diff);
+        }
+        return null;
+      };
+
+      const durationMinutes = calcSectorDuration(depSector) || (!isRoundTrip && departureTime && arrivalTime
+        ? Math.max(1, Math.round((new Date(arrivalTime) - new Date(departureTime)) / (1000 * 60)))
+        : 120);
+
+      const returnJourney = retSector ? {
+        origin: retSector.originAirportCode || retSector.origin || destination,
+        originCity: retSector.originCity || retSector.originAirportCode || retSector.origin || destination,
+        destination: retSector.destinationAirportCode || retSector.destination || origin,
+        destinationCity: retSector.destinationCity || retSector.destinationAirportCode || retSector.destination || origin,
+        departureTime: retSector.departureTime || retSector.scheduledDeparture,
+        arrivalTime: retSector.arrivalTime || retSector.scheduledArrival,
+        durationMinutes: calcSectorDuration(retSector) || 120,
+        airline: retSector.airline?.name || retSector.airlineName || 'Horizon-X Fleet',
+        airlineCode: retSector.airlineCode || retSector.airline?.code || '',
+        flightNumber: retSector.flightNumber || 'HX-1002',
+        aircraft: retSector.aircraft || 'Airbus A320neo'
+      } : null;
 
       return {
         id: b.id,
@@ -108,15 +132,17 @@ async function getMyBookings(req, res) {
         isCheckedIn: Boolean(b.isCheckedIn),
         journey: {
           origin,
-          originCity: firstSector.originCity || origin,
+          originCity: depSector.originCity || origin,
           destination,
-          destinationCity: lastSector.destinationCity || destination,
+          destinationCity: isRoundTrip ? (depSector.destinationCity || destination) : (lastSector.destinationCity || destination),
           departureTime,
           arrivalTime,
           durationMinutes: durationMinutes || 120,
-          airline: firstSector.airline?.name || firstSector.airlineName || 'Horizon-X Fleet',
-          flightNumber: firstSector.flightNumber || 'HX-1001',
-          aircraft: firstSector.aircraft || 'Airbus A320neo',
+          airline: depSector.airline?.name || depSector.airlineName || 'Horizon-X Fleet',
+          airlineCode: depSector.airlineCode || depSector.airline?.code || '',
+          flightNumber: depSector.flightNumber || 'HX-1001',
+          aircraft: depSector.aircraft || 'Airbus A320neo',
+          returnJourney,
           sectors: journey
         },
         permissions: {

@@ -59,6 +59,26 @@ async function seedCancellationDefaults() {
       await CancellationReason.bulkCreate(DEFAULT_CANCELLATION_REASONS);
       console.log(`✅ Seeded ${DEFAULT_CANCELLATION_REASONS.length} standard aviation cancellation reasons.`);
     }
+
+    // 3. Ensure walletRedeemed column exists in Bookings table
+    try {
+      const { sequelize, User } = require('../models');
+      const tableInfo = await sequelize.getQueryInterface().describeTable('Bookings');
+      if (!tableInfo.walletRedeemed) {
+        await sequelize.query('ALTER TABLE Bookings ADD COLUMN walletRedeemed DECIMAL(10, 2) DEFAULT 0.00;');
+        console.log('✅ Added walletRedeemed column to Bookings table.');
+      }
+
+      // Ensure primary test user accounts have funded wallets for testing redemption & refunds
+      const papunUser = await User.findOne({ where: { email: 'papunmurmu2@outlook.com' } });
+      if (papunUser && Number(papunUser.walletBalance || 0) < 5000) {
+        papunUser.walletBalance = 5000.00;
+        await papunUser.save();
+        console.log('✅ Seeded wallet balance of ₹5,000 for user papunmurmu2@outlook.com');
+      }
+    } catch (_) {
+      // Handled gracefully if already present or in memory tests
+    }
   } catch (error) {
     console.error('⚠️ Cancellation defaults seeding error:', error.message);
   }

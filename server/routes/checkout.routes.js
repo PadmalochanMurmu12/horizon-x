@@ -40,7 +40,7 @@ const checkoutController = require('../controllers/checkout.controller');
  *                     example: "+919876543210"
  *               tripType:
  *                 type: string
- *                 enum: [ONEWAY, ROUND_TRIP, MULTI_CITY]
+ *                 enum: [ONEWAY, ROUND_TRIP]
  *                 example: ONEWAY
  *               cabinClass:
  *                 type: string

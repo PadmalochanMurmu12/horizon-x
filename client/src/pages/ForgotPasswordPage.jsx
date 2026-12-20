@@ -11,11 +11,11 @@ export default function ForgotPasswordPage({ isAdmin: propIsAdmin }) {
   const isAdmin = propIsAdmin ?? location.pathname.startsWith('/admin');
 
   // Navigation targets
-  const signInPath = isAdmin ? '/admin/login' : '/signin';
+  const signInPath = isAdmin ? '/admin' : '/signin';
 
   // Form state
   const [isFlipped, setIsFlipped] = useState(false);
-  const [identifier, setIdentifier] = useState(isAdmin ? 'admin@horizonx.com' : '');
+  const [identifier, setIdentifier] = useState('');
   const [otp, setOtp] = useState('');
   const [newPassword, setNewPassword] = useState('');
   const [showPassword, setShowPassword] = useState(false);
@@ -132,7 +132,7 @@ export default function ForgotPasswordPage({ isAdmin: propIsAdmin }) {
          ============================================================== */}
       <header className="relative z-30 w-full px-6 sm:px-12 py-3 flex items-center justify-between">
         <Link 
-          to={isAdmin ? "/admin/login" : "/"} 
+          to={isAdmin ? "/admin" : "/"} 
           className="flex items-center gap-1.5 focus:outline-none group"
         >
           <span className="font-extrabold text-lg sm:text-xl tracking-tight text-white group-hover:text-blue-300 transition">
@@ -235,7 +235,7 @@ export default function ForgotPasswordPage({ isAdmin: propIsAdmin }) {
                         setIdentifier(e.target.value);
                         if (errorMessage) setErrorMessage('');
                       }}
-                      placeholder={isAdmin ? "admin@horizonx.com" : "e.g. travel@horizonx.com"}
+                      placeholder={isAdmin ? "Enter admin email" : "e.g. travel@horizonx.com"}
                       className="w-full h-11 pl-10 pr-4 bg-slate-50 dark:bg-slate-950 border border-slate-300 dark:border-slate-700 rounded-xl text-xs sm:text-sm text-slate-900 dark:text-white placeholder:text-slate-400 dark:placeholder:text-slate-600 focus:outline-none focus:border-[#005cab] dark:focus:border-blue-500 focus:ring-2 focus:ring-[#005cab]/15 transition font-normal"
                     />
                   </div>

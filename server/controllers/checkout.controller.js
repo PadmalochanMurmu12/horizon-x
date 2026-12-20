@@ -1,10 +1,10 @@
 const jwt = require('jsonwebtoken');
-const { Op } = require('sequelize');
 const { sequelize, Booking, BookingPassenger, Flight, FlightFare, Airline, Location, User, FeeConfig } = require('../models');
 const { createStripeSession, getStripeInstance } = require('../services/stripe.service');
 const { generatePNR, generateTicketNumber } = require('../utils/pnr.generator');
+const { resolveTerminalByAirportAndCarrier } = require('../utils/document.generator');
 
-const JWT_SECRET = process.env.JWT_SECRET;
+const { JWT_SECRET, CLIENT_ORIGIN } = require('../config/env');
 
 /**
  * Extracts userId from Bearer token if provided.
@@ -52,7 +52,10 @@ async function createCheckout(req, res) {
       cabinClass = 'ECONOMY',
       legs,
       passengers,
-      airlineProvider // Optional hint from client
+      airlineProvider, // Optional hint from client
+      walletRedeemed = 0,
+      addons = {},
+      promoCode = null
     } = req.body;
 
     // 1. Resolve User ID (Logged-in Passenger vs. Guest Traveler)
@@ -88,6 +91,14 @@ async function createCheckout(req, res) {
       });
     }
 
+    if (tripType !== 'ONEWAY' && tripType !== 'ROUND_TRIP') {
+      await t.rollback();
+      return res.status(400).json({
+        success: false,
+        error: 'Invalid tripType. Only ONEWAY and ROUND_TRIP journeys are supported.'
+      });
+    }
+
     if (tripType === 'ONEWAY' && (legs.length < 1 || legs.length > 2)) {
       await t.rollback();
       return res.status(400).json({
@@ -104,14 +115,6 @@ async function createCheckout(req, res) {
       });
     }
 
-    if (tripType === 'MULTI_CITY' && legs.length < 2) {
-      await t.rollback();
-      return res.status(400).json({
-        success: false,
-        error: 'Sector configuration error: A Multi-city journey requires at least 2 flight sectors.'
-      });
-    }
-
     // 4. Passenger Manifest Validation
     if (!Array.isArray(passengers) || passengers.length === 0) {
       await t.rollback();
@@ -125,17 +128,17 @@ async function createCheckout(req, res) {
     for (let i = 0; i < passengers.length; i++) {
       const p = passengers[i];
       const firstName = p.firstName?.trim();
-      const lastName  = p.lastName?.trim();
+      const lastName  = (p.lastName || '').trim();
       const dob       = resolvePassengerDob(p.dob, p.age);
       const nationality = p.nationality?.trim() || 'Indian';
       const seatNumber  = p.seatNo || p.seatNumber || `1${String.fromCharCode(65 + (i % 6))}`;
       const foodOption  = (p.mealPreference || p.foodOption || 'Standard Non-Veg').trim();
 
-      if (!firstName || !lastName) {
+      if (!firstName) {
         await t.rollback();
         return res.status(400).json({
           success: false,
-          error: `Passenger ${i + 1} manifest error: First name and last name are required for official flight manifests.`
+          error: `Passenger ${i + 1} manifest error: First name is required for official flight manifests.`
         });
       }
 
@@ -255,11 +258,11 @@ async function createCheckout(req, res) {
         });
       }
 
-      // Authoritative Price Calculation (Base + Tax)
+      // Authoritative Price Calculation (Base + Tax rounded identically to itinerary.mapper)
       const baseFare = Number(fare.baseFare);
       const taxRate = Number(fare.taxPercentage || 18);
       const taxAmount = (baseFare * taxRate) / 100;
-      const perPassengerFare = baseFare + taxAmount;
+      const perPassengerFare = Math.round(baseFare + taxAmount);
       const sectorTotal = perPassengerFare * validatedPassengers.length;
 
       calculatedTotalJourneyFare += sectorTotal;
@@ -271,8 +274,11 @@ async function createCheckout(req, res) {
         airlineName: flightRecord.airlineData?.name || airlineProvider || flightRecord.airlineCode,
         originAirportCode: flightRecord.originAirportCode,
         originCity: flightRecord.originData?.cityName || flightRecord.originAirportCode,
+        originTerminal: legInput.originTerminal || resolveTerminalByAirportAndCarrier(flightRecord.originAirportCode, flightRecord.airlineCode),
         destinationAirportCode: flightRecord.destinationAirportCode,
         destinationCity: flightRecord.destinationData?.cityName || flightRecord.destinationAirportCode,
+        destinationTerminal: legInput.destinationTerminal || resolveTerminalByAirportAndCarrier(flightRecord.destinationAirportCode, flightRecord.airlineCode),
+        originGate: legInput.originGate || null,
         scheduledDeparture: flightRecord.scheduledDeparture,
         scheduledArrival: flightRecord.scheduledArrival,
         cabinClass,
@@ -294,9 +300,54 @@ async function createCheckout(req, res) {
       console.warn('Error reading FeeConfig:', feeErr);
     }
 
-    calculatedTotalJourneyFare = Math.round((calculatedTotalJourneyFare + platformFee) * 100) / 100;
+    // Authoritative Seat Add-ons, Extra Add-ons & Promo Discounts (Single Source of Truth)
+    let seatAddonTotal = 0;
+    validatedPassengers.forEach((p) => {
+      const match = String(p.seatNumber || '').match(/^(\d+)/);
+      const rowNum = match ? Number(match[1]) : 0;
+      if ((rowNum >= 1 && rowNum <= 3) || rowNum === 11 || rowNum === 12) {
+        seatAddonTotal += 1200;
+      }
+    });
 
-    // 6. Generate Unique PNR (Passenger Name Record)
+    let extraAddonsTotal = 0;
+    if (addons?.insurance) extraAddonsTotal += 499;
+    if (addons?.extraBaggage) extraAddonsTotal += 999;
+
+    const baseSectorSum = calculatedTotalJourneyFare;
+    let promoDiscount = 0;
+    const normalizedPromo = promoCode ? String(promoCode).trim().toUpperCase() : '';
+    if (normalizedPromo === 'FLYHIGH' || normalizedPromo === 'FLY500') {
+      promoDiscount = 500;
+    } else if (normalizedPromo === 'HORIZON10' || normalizedPromo === 'HORIZONFIRST') {
+      promoDiscount = Math.round(baseSectorSum * 0.1);
+    }
+
+    calculatedTotalJourneyFare = Math.max(
+      0,
+      Math.round((calculatedTotalJourneyFare + seatAddonTotal + extraAddonsTotal + platformFee - promoDiscount) * 100) / 100
+    );
+
+    // 6. Validate Wallet Balance Redemption (Logged-in Passengers Only)
+    let validatedWalletRedeemed = 0;
+    let registeredUser = null;
+    if (loggedInUserId) {
+      registeredUser = await User.findByPk(loggedInUserId, { transaction: t });
+    }
+
+    if (registeredUser && Number(walletRedeemed) > 0) {
+      const userBalance = Number(registeredUser.walletBalance || 0);
+      validatedWalletRedeemed = Math.min(
+        userBalance,
+        calculatedTotalJourneyFare,
+        Math.max(0, Number(walletRedeemed))
+      );
+      validatedWalletRedeemed = Math.round(validatedWalletRedeemed * 100) / 100;
+    }
+
+    const netPayable = Math.max(0, Math.round((calculatedTotalJourneyFare - validatedWalletRedeemed) * 100) / 100);
+
+    // 7. Generate Unique PNR (Passenger Name Record)
     let pnr = generatePNR();
     let existingPnr = await Booking.findOne({ where: { pnr }, transaction: t });
     while (existingPnr) {
@@ -304,7 +355,7 @@ async function createCheckout(req, res) {
       existingPnr = await Booking.findOne({ where: { pnr }, transaction: t });
     }
 
-    // 7. Store Booking in Database with Status: PENDING_PAYMENT
+    // 8. Store Booking in Database
     const newBooking = await Booking.create({
       pnr,
       userId: loggedInUserId,
@@ -313,9 +364,10 @@ async function createCheckout(req, res) {
       tripType,
       cabinClass,
       totalAmount: calculatedTotalJourneyFare,
+      walletRedeemed: validatedWalletRedeemed,
       currency: 'INR',
-      status: 'PENDING_PAYMENT',
-      paymentStatus: 'UNPAID',
+      status: netPayable === 0 ? 'CONFIRMED' : 'PENDING_PAYMENT',
+      paymentStatus: netPayable === 0 ? 'PAID_VIA_WALLET' : 'UNPAID',
       journeyDetails: verifiedLegs
     }, { transaction: t });
 
@@ -326,14 +378,61 @@ async function createCheckout(req, res) {
     }));
     await BookingPassenger.bulkCreate(passengerRecords, { transaction: t });
 
-    // 8. Initiate Stripe Checkout Session
-    const clientBaseUrl = req.get?.('origin') || req.headers?.origin || process.env.CLIENT_ORIGIN || 'http://localhost:5173';
+    const clientBaseUrl = CLIENT_ORIGIN;
+
+    // 9A. CASE A: Full Payment via Horizon-X Passenger Wallet (netPayable === 0)
+    if (netPayable === 0 && validatedWalletRedeemed > 0) {
+      // Deduct full wallet balance
+      const currentWallet = Number(registeredUser.walletBalance || 0);
+      registeredUser.walletBalance = Math.max(0, Math.round((currentWallet - validatedWalletRedeemed) * 100) / 100);
+      await registeredUser.save({ transaction: t });
+
+      // Deduct inventory seats for each leg
+      for (const leg of verifiedLegs) {
+        const fare = await FlightFare.findOne({
+          where: { flightId: leg.flightId, cabinClass },
+          transaction: t
+        });
+        if (fare) {
+          fare.seatsAvailable = Math.max(0, fare.seatsAvailable - validatedPassengers.length);
+          await fare.save({ transaction: t });
+        }
+      }
+
+      await t.commit();
+
+      return res.status(201).json({
+        success: true,
+        message: `Flight reservation confirmed! Paid ₹${validatedWalletRedeemed.toLocaleString('en-IN')} via Horizon-X Wallet.`,
+        data: {
+          pnr: newBooking.pnr,
+          bookingId: newBooking.id,
+          isGuestCheckout: !loggedInUserId,
+          tripType: newBooking.tripType,
+          cabinClass: newBooking.cabinClass,
+          passengerCount: validatedPassengers.length,
+          totalAmount: newBooking.totalAmount,
+          walletRedeemed: validatedWalletRedeemed,
+          netPayable: 0,
+          currency: newBooking.currency,
+          isPaidViaWallet: true,
+          status: 'CONFIRMED',
+          paymentStatus: 'PAID_VIA_WALLET',
+          checkoutUrl: null,
+          successUrl: `${clientBaseUrl}/booking/success?pnr=${newBooking.pnr}&paid_via_wallet=true`
+        }
+      });
+    }
+
+    // 9B. CASE B: Partial Wallet or Standard Stripe Payment (netPayable > 0)
     const stripeSessionResult = await createStripeSession({
       booking: newBooking,
       passengers: validatedPassengers,
       legs: verifiedLegs,
       clientBaseUrl,
-      platformFee
+      platformFee,
+      walletRedeemed: validatedWalletRedeemed,
+      hasAdjustments: seatAddonTotal > 0 || extraAddonsTotal > 0 || promoDiscount > 0
     });
 
     // Update booking record with Stripe Session ID
@@ -343,10 +442,12 @@ async function createCheckout(req, res) {
     // Commit Transaction
     await t.commit();
 
-    // 9. Dispatch Handoff Payload to Frontend
+    // 10. Dispatch Handoff Payload to Frontend
     return res.status(201).json({
       success: true,
-      message: 'Flight reservation held. Proceeding to Stripe payment gateway for boarding clearance.',
+      message: validatedWalletRedeemed > 0
+        ? `Flight reservation held. ₹${validatedWalletRedeemed.toLocaleString('en-IN')} applied from wallet. Proceeding to Stripe for remaining ₹${netPayable.toLocaleString('en-IN')}.`
+        : 'Flight reservation held. Proceeding to Stripe payment gateway for boarding clearance.',
       data: {
         pnr: newBooking.pnr,
         bookingId: newBooking.id,
@@ -355,7 +456,10 @@ async function createCheckout(req, res) {
         cabinClass: newBooking.cabinClass,
         passengerCount: validatedPassengers.length,
         totalAmount: newBooking.totalAmount,
+        walletRedeemed: validatedWalletRedeemed,
+        netPayable,
         currency: newBooking.currency,
+        isPaidViaWallet: false,
         stripeSessionId: stripeSessionResult.sessionId,
         checkoutUrl: stripeSessionResult.checkoutUrl,
         successUrl: stripeSessionResult.successUrl,
@@ -409,7 +513,7 @@ async function confirmPayment(req, res) {
     }
 
     // Idempotency: If already confirmed, return success immediately
-    if (booking.status === 'CONFIRMED' && booking.paymentStatus === 'PAID') {
+    if (booking.status === 'CONFIRMED' && (booking.paymentStatus === 'PAID' || booking.paymentStatus === 'PAID_VIA_WALLET')) {
       await t.rollback();
       return res.status(200).json({
         success: true,
@@ -454,6 +558,17 @@ async function confirmPayment(req, res) {
       if (fare) {
         fare.seatsAvailable = Math.max(0, fare.seatsAvailable - passengerCount);
         await fare.save({ transaction: t });
+      }
+    }
+
+    // If wallet balance was partially redeemed during checkout, debit user wallet now
+    if (booking.userId && Number(booking.walletRedeemed) > 0) {
+      const user = await User.findByPk(booking.userId, { transaction: t });
+      if (user) {
+        const currBal = Number(user.walletBalance || 0);
+        const deduction = Math.min(currBal, Number(booking.walletRedeemed));
+        user.walletBalance = Math.max(0, Math.round((currBal - deduction) * 100) / 100);
+        await user.save({ transaction: t });
       }
     }
 
@@ -579,7 +694,7 @@ async function handleStripeWebhook(req, res) {
       } else {
         event = JSON.parse(String(req.body));
       }
-    } catch (err) {
+    } catch (_err) {
       return res.status(400).json({ error: 'Malformed webhook JSON payload.' });
     }
   }

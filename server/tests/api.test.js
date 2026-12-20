@@ -1,4 +1,6 @@
 const request = require('supertest');
+const jwt = require('jsonwebtoken');
+const env = require('../config/env');
 const app = require('../index');
 const { sequelize, User, Booking, BookingPassenger, Location, Flight, FlightFare, FeeConfig, CancellationReason } = require('../models');
 const { seedDatabase } = require('../utils/seeder');
@@ -36,8 +38,8 @@ beforeAll(async () => {
   const adminRes = await request(app)
     .post('/api/admin/login')
     .send({
-      username: process.env.ADMIN_USERNAME || 'admin@horizonx.com',
-      password: process.env.ADMIN_PASSWORD || 'Test@1234'
+      username: env.ADMIN_USERNAME,
+      password: env.ADMIN_PASSWORD
     });
   adminToken = adminRes.body.token;
 });
@@ -114,8 +116,8 @@ describe('✈️ HORIZON-X FULL REST API TEST SUITE', () => {
           email: `short_${testEmail}`,
           phone: `+91${Math.floor(1000000000 + Math.random() * 9000000000)}`,
           password: 'pass',
-          emailOtp: '1111',
-          phoneOtp: '2222'
+          emailOtp: env.MOCK_EMAIL_OTP,
+          phoneOtp: env.MOCK_PHONE_OTP
         });
       expect(res.statusCode).toBe(400);
       expect(res.body.error).toContain('Password security requirement');
@@ -130,8 +132,8 @@ describe('✈️ HORIZON-X FULL REST API TEST SUITE', () => {
           email: `same_otp_${testEmail}`,
           phone: `+91${Math.floor(1000000000 + Math.random() * 9000000000)}`,
           password: 'Password@123',
-          emailOtp: '1111',
-          phoneOtp: '1111'
+          emailOtp: env.MOCK_EMAIL_OTP,
+          phoneOtp: env.MOCK_EMAIL_OTP
         });
       expect(res.statusCode).toBe(400);
       expect(res.body.error).toContain('distinct');
@@ -156,7 +158,7 @@ describe('✈️ HORIZON-X FULL REST API TEST SUITE', () => {
       expect(res.body.error).toContain('Security clearance failed');
     });
 
-    it('POST /api/auth/register should onboard passenger with sandbox OTPs 1111 / 2222', async () => {
+    it('POST /api/auth/register should onboard passenger with configured sandbox OTPs', async () => {
       const res = await request(app)
         .post('/api/auth/register')
         .send({
@@ -168,8 +170,8 @@ describe('✈️ HORIZON-X FULL REST API TEST SUITE', () => {
           gender: 'MALE',
           dob: '1985-05-15',
           nationality: 'Indian',
-          emailOtp: '1111',
-          phoneOtp: '2222'
+          emailOtp: env.MOCK_EMAIL_OTP,
+          phoneOtp: env.MOCK_PHONE_OTP
         });
       expect(res.statusCode).toBe(201);
       expect(res.body).toHaveProperty('userId');
@@ -188,8 +190,8 @@ describe('✈️ HORIZON-X FULL REST API TEST SUITE', () => {
           gender: 'MALE',
           dob: '1985-05-15',
           nationality: 'Indian',
-          emailOtp: '1111',
-          phoneOtp: '2222'
+          emailOtp: env.MOCK_EMAIL_OTP,
+          phoneOtp: env.MOCK_PHONE_OTP
         });
       expect(res.statusCode).toBe(409);
       expect(res.body.error).toContain('Passenger manifest conflict');
@@ -252,8 +254,8 @@ describe('✈️ HORIZON-X FULL REST API TEST SUITE', () => {
         .post('/api/auth/reset-password')
         .send({
           identifier: testEmail,
-          emailOtp: '1111',
-          phoneOtp: '2222',
+          emailOtp: env.MOCK_EMAIL_OTP,
+          phoneOtp: env.MOCK_PHONE_OTP,
           newPassword: 'NewPassword@456'
         });
       expect(res.statusCode).toBe(200);
@@ -463,11 +465,28 @@ describe('✈️ HORIZON-X FULL REST API TEST SUITE', () => {
   // 5. MY BOOKINGS & DOCUMENT GENERATION APIs
   // ==========================================
   describe('My Bookings & Documents (E-Ticket / Boarding Pass)', () => {
-    it('GET /api/bookings should return booking cards manifest', async () => {
+    it('GET /api/bookings should reject unauthenticated requests without token with 401', async () => {
       const res = await request(app).get('/api/bookings');
+      expect(res.statusCode).toBe(401);
+    });
+
+    it('GET /api/bookings should return booking cards manifest scoped to authenticated passenger', async () => {
+      const res = await request(app)
+        .get('/api/bookings')
+        .set('Authorization', passengerToken);
       expect(res.statusCode).toBe(200);
       expect(res.body.success).toBe(true);
       expect(Array.isArray(res.body.data)).toBe(true);
+    });
+
+    it('GET /api/bookings should not return other passengers bookings for a different user', async () => {
+      const otherUserToken = jwt.sign({ userId: 'another-passenger-uuid', role: 'user' }, env.JWT_SECRET);
+      const res = await request(app)
+        .get('/api/bookings')
+        .set('Authorization', `Bearer ${otherUserToken}`);
+      expect(res.statusCode).toBe(200);
+      expect(res.body.success).toBe(true);
+      expect(res.body.data).toHaveLength(0);
     });
 
     it('GET /api/bookings/:pnr/ticket?format=json should generate JSON e-ticket receipt', async () => {
@@ -778,8 +797,8 @@ describe('✈️ HORIZON-X FULL REST API TEST SUITE', () => {
       const res = await request(app)
         .post('/api/admin/login')
         .send({
-          username: process.env.ADMIN_USERNAME || 'admin@horizonx.com',
-          password: process.env.ADMIN_PASSWORD || 'Test@1234'
+          username: env.ADMIN_USERNAME,
+          password: env.ADMIN_PASSWORD
         });
       expect(res.statusCode).toBe(200);
       expect(res.body).toHaveProperty('token');

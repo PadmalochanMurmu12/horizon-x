@@ -14,6 +14,12 @@ async function searchItineraries(req, res) {
     }
 
     // 2. Validate Trip Type constraints
+    if (tripType !== 'ONEWAY' && tripType !== 'ROUND_TRIP') {
+      return res.status(400).json({
+        success: false,
+        message: 'Invalid tripType. Only ONEWAY and ROUND_TRIP journeys are supported.'
+      });
+    }
     if (tripType === 'ONEWAY' && legs.length !== 1) {
       return res.status(400).json({
         success: false,
@@ -24,12 +30,6 @@ async function searchItineraries(req, res) {
       return res.status(400).json({
         success: false,
         message: 'Round-trip journeys require exactly 2 flight sectors (outbound and return).'
-      });
-    }
-    if (tripType === 'MULTI_CITY' && legs.length < 2) {
-      return res.status(400).json({
-        success: false,
-        message: 'Multi-city journeys require at least 2 flight sectors.'
       });
     }
 

@@ -2,6 +2,75 @@
 
 @custom-variant dark (&:where(.dark, .dark *));
 
+/* =========================================================
+   WATERMELON UI THEME TOKENS & SYSTEM VARIABLES
+   ========================================================= */
+@theme {
+  --color-background: var(--background);
+  --color-foreground: var(--foreground);
+  --color-card: var(--card);
+  --color-card-foreground: var(--card-foreground);
+  --color-popover: var(--popover);
+  --color-popover-foreground: var(--popover-foreground);
+  --color-primary: var(--primary);
+  --color-primary-foreground: var(--primary-foreground);
+  --color-secondary: var(--secondary);
+  --color-secondary-foreground: var(--secondary-foreground);
+  --color-muted: var(--muted);
+  --color-muted-foreground: var(--muted-foreground);
+  --color-accent: var(--accent);
+  --color-accent-foreground: var(--accent-foreground);
+  --color-destructive: var(--destructive);
+  --color-destructive-foreground: var(--destructive-foreground);
+  --color-border: var(--border);
+  --color-input: var(--input);
+  --color-ring: var(--ring);
+}
+
+:root {
+  --background: #fbf9f8;
+  --foreground: #0f172a;
+  --card: #ffffff;
+  --card-foreground: #0f172a;
+  --popover: #ffffff;
+  --popover-foreground: #0f172a;
+  --primary: #005cab;
+  --primary-foreground: #ffffff;
+  --secondary: #f1f5f9;
+  --secondary-foreground: #0f172a;
+  --muted: #f1f5f9;
+  --muted-foreground: #64748b;
+  --accent: #eef5fc;
+  --accent-foreground: #005cab;
+  --destructive: #ef4444;
+  --destructive-foreground: #ffffff;
+  --border: #e2e8f0;
+  --input: #e2e8f0;
+  --ring: #005cab;
+}
+
+.dark {
+  --background: #090d16;
+  --foreground: #f8fafc;
+  --card: #0f172a;
+  --card-foreground: #f8fafc;
+  --popover: #0f172a;
+  --popover-foreground: #f8fafc;
+  --primary: #38bdf8;
+  --primary-foreground: #090d16;
+  --secondary: #1e293b;
+  --secondary-foreground: #f8fafc;
+  --muted: #1e293b;
+  --muted-foreground: #94a3b8;
+  --accent: #1e293b;
+  --accent-foreground: #38bdf8;
+  --destructive: #f87171;
+  --destructive-foreground: #ffffff;
+  --border: #1e293b;
+  --input: #1e293b;
+  --ring: #38bdf8;
+}
+
 .material-symbols-outlined {
   font-variation-settings: 'FILL' 0, 'wght' 300, 'GRAD' 0, 'opsz' 24;
   vertical-align: middle;
@@ -259,4 +328,62 @@
 
 .animate-thrust {
   animation: jetThrustPulse 0.4s infinite alternate ease-in-out;
+}
+
+/* =========================================================
+   SIGN-IN SUBTLE ATMOSPHERIC SKY & CONTOUR MOTION
+   ========================================================= */
+@keyframes skyMeshDrift {
+  0% {
+    transform: translate3d(-2%, -2%, 0) scale(1);
+  }
+  50% {
+    transform: translate3d(2%, 1.5%, 0) scale(1.04);
+  }
+  100% {
+    transform: translate3d(-1%, 2.5%, 0) scale(0.98);
+  }
+}
+
+@keyframes skyMeshDriftReverse {
+  0% {
+    transform: translate3d(2%, 1%, 0) scale(1);
+  }
+  50% {
+    transform: translate3d(-2.5%, -1.5%, 0) scale(1.05);
+  }
+  100% {
+    transform: translate3d(1.5%, -2%, 0) scale(0.99);
+  }
+}
+
+@keyframes contourFlightDash {
+  from {
+    stroke-dashoffset: 0;
+  }
+  to {
+    stroke-dashoffset: -120;
+  }
+}
+
+.animate-sky-drift {
+  animation: skyMeshDrift 30s ease-in-out infinite alternate;
+  will-change: transform;
+}
+
+.animate-sky-drift-reverse {
+  animation: skyMeshDriftReverse 36s ease-in-out infinite alternate;
+  will-change: transform;
+}
+
+.animate-contour-dash {
+  animation: contourFlightDash 34s linear infinite;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .animate-sky-drift,
+  .animate-sky-drift-reverse,
+  .animate-contour-dash {
+    animation: none !important;
+  }
 }

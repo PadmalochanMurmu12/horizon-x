@@ -1,13 +1,14 @@
 const request = require('supertest');
+const env = require('../config/env');
 const app = require('../index');
 const { sequelize, User } = require('../models');
 
 jest.setTimeout(30000);
 
-const ADMIN_EMAIL = process.env.ADMIN_USERNAME || 'admin@horizonx.com';
-const INITIAL_ADMIN_PW = process.env.ADMIN_PASSWORD || 'Test@1234';
+const ADMIN_EMAIL = env.ADMIN_USERNAME;
+const INITIAL_ADMIN_PW = env.ADMIN_PASSWORD;
 const NEW_ADMIN_PW = 'NewAdminSecret@2026';
-const MOCK_OTP = process.env.MOCK_OTP || '1234';
+const MOCK_OTP = env.MOCK_OTP;
 
 const TEST_USER = {
   firstName: 'Recovery',
@@ -29,8 +30,8 @@ beforeAll(async () => {
     .post('/api/auth/register')
     .send({
       ...TEST_USER,
-      emailOtp: '1111',
-      phoneOtp: '2222'
+      emailOtp: env.MOCK_EMAIL_OTP,
+      phoneOtp: env.MOCK_PHONE_OTP
     });
 });
 
@@ -269,7 +270,7 @@ describe('🔐 FORGOT PASSWORD & RESET PASSWORD TEST SUITE (ADMIN & USER)', () =
         .post('/api/auth/otp-login')
         .send({
           identifier: 'newguest@horizonx.com',
-          otp: '1234'
+          otp: MOCK_OTP
         });
 
       expect(res.status).toBe(200);
@@ -285,7 +286,7 @@ describe('🔐 FORGOT PASSWORD & RESET PASSWORD TEST SUITE (ADMIN & USER)', () =
           phone: '9876543219',
           firstName: 'Rohan',
           lastName: 'Sharma',
-          otp: '1234'
+          otp: MOCK_OTP
         });
 
       expect(res.status).toBe(200);

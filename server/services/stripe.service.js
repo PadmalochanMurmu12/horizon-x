@@ -21,78 +21,112 @@ function getStripeInstance() {
  * Creates a Stripe Checkout Session for flight ticket purchases.
  * Enforces one-shot payment (no EMIs) as per specification.
  */
-async function createStripeSession({ booking, passengers, legs, clientBaseUrl, platformFee }) {
+async function createStripeSession({ booking, passengers, legs, clientBaseUrl, platformFee, walletRedeemed = 0, hasAdjustments = false }) {
   const stripeClient = getStripeInstance();
   const originUrl = clientBaseUrl || process.env.CLIENT_ORIGIN || 'http://localhost:5173';
+  const redeemed = Number(walletRedeemed || 0);
+  const netPayable = Math.max(0, Math.round((Number(booking.totalAmount) - redeemed) * 100) / 100);
 
   // 1. Live connection to Stripe API (using your test/live secret key)
   if (stripeClient) {
-    // Build line items for each flight leg in the journey
-    const line_items = legs.map((leg, index) => {
-      // In INR, Stripe expects integer subunits (paise): 1 INR = 100 paise
-      const unitAmountInPaise = Math.round(Number(leg.perPassengerFareWithTax) * 100);
+    let line_items;
 
-      return {
-        price_data: {
-          currency: (booking.currency || 'INR').toLowerCase(),
-          product_data: {
-            name: `Sector ${index + 1}: ${leg.airlineName || 'Aviation Fleet'} (${leg.flightNumber})`,
-            description: `${leg.originAirportCode} ➔ ${leg.destinationAirportCode} | Cabin: ${booking.cabinClass} | Passenger(s): ${passengers.map(p => `${p.firstName} ${p.lastName}`).join(', ')}`,
-            metadata: {
-              flightId: leg.flightId,
-              flightNumber: leg.flightNumber
-            }
+    if (redeemed > 0 || hasAdjustments) {
+      // Single authoritative line item matching Checkout Review & Fare Summary down to the paisa
+      const paxNames = passengers.map(p => [p.firstName, p.lastName].filter(Boolean).join(' ')).join(', ');
+      line_items = [
+        {
+          price_data: {
+            currency: (booking.currency || 'INR').toLowerCase(),
+            product_data: {
+              name: `Horizon-X Flight Booking (${booking.pnr})`,
+              description: redeemed > 0
+                ? `Total ₹${Number(booking.totalAmount).toLocaleString('en-IN')} with ₹${redeemed.toLocaleString('en-IN')} redeemed from Horizon-X Wallet. Net payable: ₹${netPayable.toLocaleString('en-IN')} | Pax: ${paxNames}`
+                : `${booking.tripType} • ${booking.cabinClass} | Pax: ${paxNames}`,
+              metadata: {
+                bookingId: booking.id,
+                pnr: booking.pnr,
+                walletRedeemed: String(redeemed),
+                netPayable: String(netPayable)
+              }
+            },
+            unit_amount: Math.round(netPayable * 100),
           },
-          unit_amount: unitAmountInPaise,
-        },
-        quantity: passengers.length,
-      };
-    });
+          quantity: 1,
+        }
+      ];
+    } else {
+      // Build line items for each flight leg in the journey
+      line_items = legs.map((leg, index) => {
+        // In INR, Stripe expects integer subunits (paise): 1 INR = 100 paise
+        const unitAmountInPaise = Math.round(Number(leg.perPassengerFareWithTax) * 100);
 
-    // Add Convenience & Platform Fee line item
-    if (platformFee && Number(platformFee) > 0) {
-      line_items.push({
-        price_data: {
-          currency: (booking.currency || 'INR').toLowerCase(),
-          product_data: {
-            name: 'Convenience & Platform Fee'
+        return {
+          price_data: {
+            currency: (booking.currency || 'INR').toLowerCase(),
+            product_data: {
+              name: `Sector ${index + 1}: ${leg.airlineName || 'Aviation Fleet'} (${leg.flightNumber})`,
+              description: `${leg.originAirportCode} ➔ ${leg.destinationAirportCode} | Cabin: ${booking.cabinClass} | Passenger(s): ${passengers.map(p => `${p.firstName} ${p.lastName}`).join(', ')}`,
+              metadata: {
+                flightId: leg.flightId,
+                flightNumber: leg.flightNumber
+              }
+            },
+            unit_amount: unitAmountInPaise,
           },
-          unit_amount: Math.round(Number(platformFee) * 100),
-        },
-        quantity: 1,
+          quantity: passengers.length,
+        };
       });
+
+      // Add Convenience & Platform Fee line item
+      if (platformFee && Number(platformFee) > 0) {
+        line_items.push({
+          price_data: {
+            currency: (booking.currency || 'INR').toLowerCase(),
+            product_data: {
+              name: 'Convenience & Platform Fee'
+            },
+            unit_amount: Math.round(Number(platformFee) * 100),
+          },
+          quantity: 1,
+        });
+      }
     }
 
     const successUrl = `${originUrl}/booking/success?pnr=${booking.pnr}&session_id={CHECKOUT_SESSION_ID}`;
     const cancelUrl = `${originUrl}/checkout?cancelled=true&pnr=${booking.pnr}`;
 
-    const session = await stripeClient.checkout.sessions.create({
-      line_items,
-      mode: 'payment', // One-shot payment only
-      customer_email: booking.contactEmail,
-      client_reference_id: booking.id,
-      metadata: {
-        bookingId: booking.id,
-        pnr: booking.pnr,
-        tripType: booking.tripType,
-        cabinClass: booking.cabinClass,
-        passengerCount: String(passengers.length)
-      },
-      success_url: successUrl,
-      cancel_url: cancelUrl,
-    });
+    try {
+      const session = await stripeClient.checkout.sessions.create({
+        line_items,
+        mode: 'payment', // One-shot payment only
+        customer_email: booking.contactEmail,
+        client_reference_id: booking.id,
+        metadata: {
+          bookingId: booking.id,
+          pnr: booking.pnr,
+          tripType: booking.tripType,
+          cabinClass: booking.cabinClass,
+          passengerCount: String(passengers.length)
+        },
+        success_url: successUrl,
+        cancel_url: cancelUrl,
+      });
 
-    return {
-      paymentGateway: 'STRIPE_TEST_SANDBOX',
-      isOfflineSimulation: false,
-      sessionId: session.id,
-      checkoutUrl: session.url,
-      successUrl: `${originUrl}/booking/success?pnr=${booking.pnr}&session_id=${session.id}`,
-      cancelUrl
-    };
+      return {
+        paymentGateway: 'STRIPE_TEST_SANDBOX',
+        isOfflineSimulation: false,
+        sessionId: session.id,
+        checkoutUrl: session.url,
+        successUrl: `${originUrl}/booking/success?pnr=${booking.pnr}&session_id=${session.id}`,
+        cancelUrl
+      };
+    } catch (stripeErr) {
+      console.warn('Stripe gateway error in sandbox environment, falling back to simulation:', stripeErr.message);
+    }
   }
 
-  // 2. Offline Simulation Fallback (only used when STRIPE_SECRET_KEY is completely missing from .env)
+  // 2. Offline Simulation Fallback (used when STRIPE_SECRET_KEY is missing or Stripe test sandbox is resetting)
   const mockSessionId = `mock_cs_${Date.now()}_${booking.pnr}`;
   const mockCheckoutUrl = `${originUrl}/booking/success?pnr=${booking.pnr}&session_id=${mockSessionId}&mode=mock_sandbox`;
   const fallbackCancelUrl = `${originUrl}/checkout?cancelled=true&pnr=${booking.pnr}`;

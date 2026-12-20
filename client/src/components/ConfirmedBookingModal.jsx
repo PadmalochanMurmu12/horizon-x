@@ -1,10 +1,12 @@
 import React, { useEffect, useState, useRef } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { useSelector, useDispatch } from 'react-redux';
-import { closePaymentModals } from '../store/bookingSlice';
+import { closePaymentModals, resetBooking } from '../store/bookingSlice';
+import { Button } from './ui/button';
+import { Badge } from './ui/badge';
 
 /**
- * ConfirmedFlightTicketBookingModal
+ * ConfirmedFlightTicketBookingModal (Watermelon UI Edition)
  * Requirement 1:
  * - Interactive Success animation
  * - Success Title: Booking Confirmed!
@@ -27,6 +29,14 @@ export default function ConfirmedBookingModal({ isOpen, onClose, pnrOverride, de
   const [countdown, setCountdown] = useState(3);
   const timerRef = useRef(null);
 
+  const handleRedirectHome = () => {
+    if (timerRef.current) clearInterval(timerRef.current);
+    dispatch(closePaymentModals());
+    dispatch(resetBooking());
+    if (onClose) onClose();
+    navigate('/');
+  };
+
   useEffect(() => {
     if (!isOpen) return;
 
@@ -47,13 +57,6 @@ export default function ConfirmedBookingModal({ isOpen, onClose, pnrOverride, de
       if (timerRef.current) clearInterval(timerRef.current);
     };
   }, [isOpen]);
-
-  const handleRedirectHome = () => {
-    if (timerRef.current) clearInterval(timerRef.current);
-    dispatch(closePaymentModals());
-    if (onClose) onClose();
-    navigate('/');
-  };
 
   if (!isOpen) return null;
 
@@ -76,7 +79,6 @@ export default function ConfirmedBookingModal({ isOpen, onClose, pnrOverride, de
 
         {/* ==============================================================
            1. INTERACTIVE SUCCESS ANIMATION
-           Multi-layered pulsing checkmark with ripple halo
            ============================================================== */}
         <div className="relative mx-auto mb-5 w-24 h-24 flex items-center justify-center">
           {/* Outer Ripple Rings */}
@@ -119,7 +121,7 @@ export default function ConfirmedBookingModal({ isOpen, onClose, pnrOverride, de
             <span className="text-[10px] uppercase font-bold text-slate-400 block tracking-wider">
               Booking Reference
             </span>
-            <span className="text-base font-black font-mono text-[#005cab] dark:text-blue-400">
+            <span className="text-base font-black font-mono text-[#005cab] dark:text-sky-400">
               {pnr}
             </span>
           </div>
@@ -128,15 +130,14 @@ export default function ConfirmedBookingModal({ isOpen, onClose, pnrOverride, de
             <span className="text-[10px] uppercase font-bold text-slate-400 block tracking-wider">
               Departure
             </span>
-            <span className="font-bold text-slate-700 dark:text-slate-200">
+            <Badge variant="secondary" className="font-bold">
               {flightNumber}
-            </span>
+            </Badge>
           </div>
         </div>
 
         {/* ==============================================================
            3. COUNTDOWN & BACK TO HOME BUTTON
-           Automatic countdown of 3 or instant redirect on button click
            ============================================================== */}
         <div className="space-y-3">
           <div className="flex items-center justify-center gap-2 text-xs font-semibold text-slate-500 dark:text-slate-400">
@@ -148,16 +149,17 @@ export default function ConfirmedBookingModal({ isOpen, onClose, pnrOverride, de
             </span>
           </div>
 
-          <button
+          <Button
             type="button"
             onClick={handleRedirectHome}
-            className="w-full py-3.5 px-6 rounded-2xl bg-gradient-to-r from-[#005cab] to-[#0070cc] hover:from-[#004786] hover:to-[#005cab] text-white text-sm font-bold transition-all shadow-md hover:shadow-lg active:scale-98 flex items-center justify-center gap-2 cursor-pointer group"
+            size="lg"
+            className="w-full text-sm font-bold bg-gradient-to-r from-[#005cab] to-[#0070cc] hover:from-[#004786] hover:to-[#005cab] dark:from-sky-500 dark:dark:to-sky-600 text-white shadow-md hover:shadow-lg group"
           >
             <span>Back to Home</span>
             <span className="material-symbols-outlined text-[18px] group-hover:translate-x-1 transition-transform">
               arrow_forward
             </span>
-          </button>
+          </Button>
         </div>
 
       </div>

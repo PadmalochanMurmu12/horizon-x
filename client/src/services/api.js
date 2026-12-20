@@ -7,7 +7,23 @@ import axios from 'axios';
  * sandbox testing, and cloud deployments (Vercel, Render).
  */
 
-export const API_BASE_URL = (import.meta.env.VITE_API_BASE_URL || 'http://localhost:5000/api').replace(/\/+$/, '');
+export const API_BASE_URL = (process.env.VITE_API_BASE_URL || 'http://localhost:5000/api').replace(/\/+$/, '');
+
+// Global Session Expiration & Recovery Interceptor (TC-STATE-03)
+axios.interceptors.response.use(
+  (response) => response,
+  (error) => {
+    if (error.response && error.response.status === 401) {
+      localStorage.removeItem('hx_user_token');
+      localStorage.removeItem('hx_user_profile');
+      sessionStorage.removeItem('hx_user_token');
+      sessionStorage.removeItem('hx_user_profile');
+      sessionStorage.removeItem('hx_journey_details');
+      sessionStorage.removeItem('hx_stripe_pending');
+    }
+    return Promise.reject(error);
+  }
+);
 
 // ==========================================
 // 1. ADMIN PANEL ENDPOINTS
@@ -78,6 +94,7 @@ export const USER_ENDPOINTS = {
   // Cancellation & Refunds
   CANCELLATION_REASONS: `${API_BASE_URL}/cancellation/reasons`,
   CANCEL_BOOKING: `${API_BASE_URL}/cancellation/cancel`,
+  CANCEL_BOOKING_PNR: (pnr) => `${API_BASE_URL}/bookings/${pnr}/cancel`,
 
   // User Authentication & Profile
   AUTH_REGISTER: `${API_BASE_URL}/auth/register`,

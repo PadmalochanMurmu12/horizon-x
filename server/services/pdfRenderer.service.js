@@ -201,7 +201,7 @@ function generate2DMatrixBarcodeSvg(dataString, width = 64, height = 64) {
   for (let r = 0; r < gridSize; r++) {
     for (let c = 0; c < gridSize; c++) {
       const dist = Math.max(Math.abs(r - center), Math.abs(c - center));
-      let isDark = false;
+      let isDark;
       if (dist === 0 || dist === 2 || dist === 4) {
         isDark = true;
       } else if (dist === 1 || dist === 3) {
@@ -321,26 +321,23 @@ function buildTicketHtml(ticket) {
     body {
       background: #ffffff;
       color: #1b1c1c;
-      padding: 30px 38px 24px 38px;
-      font-size: 11px;
-      line-height: 1.4;
+      padding: 20px 34px 16px 34px;
+      font-size: 10.5px;
+      line-height: 1.35;
     }
   </style>
 </head>
 <body>
-  <!-- Header Branding -->
-  <div style="display: flex; justify-content: space-between; align-items: center; border-bottom: 2px solid #005cab; padding-bottom: 14px; margin-bottom: 16px;">
+  <!-- Header Branding: Official Horizon-X OTA Brand Logo -->
+  <div style="display: flex; justify-content: space-between; align-items: center; border-bottom: 2px solid #005cab; padding-bottom: 10px; margin-bottom: 12px;">
     <div style="display: flex; align-items: center; gap: 12px;">
-      ${airlineLogoB64 
-        ? `<img src="${airlineLogoB64}" style="height: 38px; width: auto; max-width: 120px; object-fit: contain; border-radius: 6px; flex-shrink: 0;" alt="${airline}" />`
-        : `<div style="width: 38px; height: 38px; border-radius: 8px; background: #005cab; color: #ffffff; display: flex; align-items: center; justify-content: center; flex-shrink: 0;">
-             <svg width="22" height="22" viewBox="0 0 24 24" fill="currentColor"><path d="M21 16v-2l-8-5V3.5c0-.83-.67-1.5-1.5-1.5S10 2.67 10 3.5V9l-8 5v2l8-2.5V19l-2 1.5V22l3.5-1 3.5 1v-1.5L13 19v-5.5l8 2.5z"/></svg>
-           </div>`
-      }
+      <div style="width: 38px; height: 38px; border-radius: 8px; background: linear-gradient(135deg, #005cab 0%, #3b82f6 100%); color: #ffffff; display: flex; align-items: center; justify-content: center; flex-shrink: 0;">
+        <svg width="22" height="22" viewBox="0 0 24 24" fill="currentColor"><path d="M21 16v-2l-8-5V3.5c0-.83-.67-1.5-1.5-1.5S10 2.67 10 3.5V9l-8 5v2l8-2.5V19l-2 1.5V22l3.5-1 3.5 1v-1.5L13 19v-5.5l8 2.5z"/></svg>
+      </div>
       <div>
         <div style="display: flex; align-items: center; gap: 8px; flex-wrap: nowrap;">
           <span style="font-size: 22px; font-weight: 900; color: #005cab; letter-spacing: 0; white-space: nowrap;">Horizon-X</span>
-          <span style="font-size: 11px; font-weight: 800; text-transform: uppercase; padding: 3px 10px; border-radius: 6px; background: #F2F8FF; color: #005cab; border: 1px solid #d3e1f6; white-space: nowrap; flex-shrink: 0;">${airline} (${airlineCode})</span>
+          <span style="font-size: 10px; font-weight: 800; text-transform: uppercase; padding: 3px 10px; border-radius: 6px; background: #F2F8FF; color: #005cab; border: 1px solid #d3e1f6; white-space: nowrap; flex-shrink: 0;">E-TICKET</span>
         </div>
         <div style="font-size: 11px; font-weight: 600; color: #566476; margin-top: 2px;">
           Official Electronic Ticket Receipt &amp; Tax Invoice
@@ -409,52 +406,71 @@ function buildTicketHtml(ticket) {
     </div>
 
     <div style="border: 1px solid #E6E6E6; border-radius: 10px; padding: 14px 18px; background: #ffffff;">
-      <div style="display: flex; justify-content: space-between; align-items: center; border-bottom: 1px solid #E6E6E6; padding-bottom: 8px; margin-bottom: 12px;">
-        <div style="display: flex; align-items: center; gap: 8px;">
-          ${airlineLogoB64 ? `<img src="${airlineLogoB64}" style="height: 20px; width: auto; object-fit: contain; border-radius: 4px; flex-shrink: 0;" alt="${airline}" />` : ''}
-          <span style="font-size: 12px; font-weight: 800; color: #005cab; white-space: nowrap;">Flight ${flightNo}</span>
-          <span style="font-size: 11px; font-weight: 700; color: #1b1c1c; white-space: nowrap;">${aircraft}</span>
-          <span style="font-size: 10px; color: #566476; white-space: nowrap;">• Operated by ${airline}</span>
-        </div>
-        <div style="font-size: 10px; color: #566476; white-space: nowrap; flex-shrink: 0;">
-          Cabin: <strong style="color: #1b1c1c;">${cabin} (${fareBasis})</strong>
-        </div>
-      </div>
-
-      <div style="display: flex; justify-content: space-between; align-items: flex-start; gap: 16px;">
-        <!-- Origin -->
-        <div style="flex: 1; min-width: 0;">
-          <div style="font-size: 32px; font-weight: 900; color: #1b1c1c; line-height: 1;">${originCode}</div>
-          <div style="font-size: 13px; font-weight: 800; color: #1b1c1c; margin-top: 4px; padding: 2px 0;">${originInfo.city}</div>
-          <div style="font-size: 11px; color: #566476; margin-top: 1px; line-height: 1.3;">${originInfo.name}</div>
-          <div style="font-size: 13px; font-weight: 800; color: #005cab; margin-top: 6px;">${depTime}</div>
-          <div style="display: inline-block; font-size: 10px; font-weight: 800; color: #005cab; background: #e0f2fe; border: 1px solid #bae6fd; padding: 2px 8px; border-radius: 4px; margin-top: 5px; white-space: nowrap;">
-            ${originInfo.terminal || 'Terminal 3'} (Departure)
+      ${(sectors.length > 0 ? sectors : [primarySector]).map((sec, sIdx) => {
+        const sOriginCode = (sec.origin || sec.originAirportCode || originCode).toUpperCase();
+        const sDestCode = (sec.destination || sec.destinationAirportCode || destCode).toUpperCase();
+        const sOriginInfo = AIRPORT_DIRECTORY[sOriginCode] || { city: sec.originCity || sOriginCode, name: `${sOriginCode} Airport`, terminal: 'Terminal 3' };
+        const sDestInfo = AIRPORT_DIRECTORY[sDestCode] || { city: sec.destinationCity || sDestCode, name: `${sDestCode} Airport`, terminal: 'Terminal 2' };
+        const sFlightNo = sec.flightNumber || flightNo;
+        const sAirline = sec.airline || airline;
+        const sAirlineCode = sec.airlineCode || sFlightNo.split('-')[0] || airlineCode;
+        const sAircraft = sec.aircraft || aircraft;
+        const sDepTime = cleanTimeDisplay(sec.departureTime || rawDep);
+        const sArrTime = cleanTimeDisplay(sec.arrivalTime || rawArr);
+        const sDuration = sec.durationMinutes ? `${Math.floor(sec.durationMinutes / 60)}h ${sec.durationMinutes % 60}m` : duration;
+        const sLogoB64 = getAirlineLogo(sAirlineCode, sAirline);
+        const sLabel = sec.legLabel || (sectors.length >= 2 ? (sIdx === 0 ? 'Departure' : 'Return') : null);
+        return `
+      <div style="${sIdx > 0 ? 'margin-top: 14px; padding-top: 14px; border-top: 1px dashed #c0c7d6;' : ''}">
+        <div style="display: flex; justify-content: space-between; align-items: center; border-bottom: 1px solid #E6E6E6; padding-bottom: 8px; margin-bottom: 12px;">
+          <div style="display: flex; align-items: center; gap: 8px;">
+            ${sLabel && sectors.length >= 2 ? `<span style="font-size: 9px; font-weight: 800; text-transform: uppercase; background: #005cab; color: #ffffff; padding: 2px 7px; border-radius: 4px; white-space: nowrap;">${sLabel}</span>` : ''}
+            ${sLogoB64 ? `<img src="${sLogoB64}" style="height: 20px; width: auto; object-fit: contain; border-radius: 4px; flex-shrink: 0;" alt="${sAirline}" />` : ''}
+            <span style="font-size: 12px; font-weight: 800; color: #005cab; white-space: nowrap;">Flight ${sFlightNo}</span>
+            <span style="font-size: 11px; font-weight: 700; color: #1b1c1c; white-space: nowrap;">${sAircraft}</span>
+            <span style="font-size: 10px; color: #566476; white-space: nowrap;">• Operated by ${sAirline}</span>
+          </div>
+          <div style="font-size: 10px; color: #566476; white-space: nowrap; flex-shrink: 0;">
+            Cabin: <strong style="color: #1b1c1c;">${cabin} (${fareBasis})</strong>
           </div>
         </div>
 
-        <!-- Journey Indicator -->
-        <div style="flex: 1; display: flex; flex-direction: column; align-items: center; justify-content: center; padding: 0 10px; flex-shrink: 0;">
-          <div style="font-size: 10px; font-weight: 700; color: #525f71; white-space: nowrap;">${duration} • Non-Stop</div>
-          <div style="display: flex; align-items: center; width: 100%; max-width: 140px; margin: 6px 0;">
-            <div style="height: 2px; flex: 1; background: #c0c7d6;"></div>
-            <div style="color: #005cab; margin: 0 4px; display: flex; align-items: center;">${ICON_PLANE}</div>
-            <div style="height: 2px; flex: 1; background: #c0c7d6;"></div>
+        <div style="display: flex; justify-content: space-between; align-items: flex-start; gap: 16px;">
+          <!-- Origin -->
+          <div style="flex: 1; min-width: 0;">
+            <div style="font-size: 32px; font-weight: 900; color: #1b1c1c; line-height: 1;">${sOriginCode}</div>
+            <div style="font-size: 13px; font-weight: 800; color: #1b1c1c; margin-top: 4px; padding: 2px 0;">${sOriginInfo.city}</div>
+            <div style="font-size: 11px; color: #566476; margin-top: 1px; line-height: 1.3;">${sOriginInfo.name}</div>
+            <div style="font-size: 13px; font-weight: 800; color: #005cab; margin-top: 6px;">${sDepTime}</div>
+            <div style="display: inline-block; font-size: 10px; font-weight: 800; color: #005cab; background: #e0f2fe; border: 1px solid #bae6fd; padding: 2px 8px; border-radius: 4px; margin-top: 5px; white-space: nowrap;">
+              ${sec.originTerminal || sOriginInfo.terminal || 'Terminal 3'} (Departure)
+            </div>
           </div>
-          <div style="font-size: 9px; color: #047857; font-weight: 700; white-space: nowrap;">Direct Flight</div>
-        </div>
 
-        <!-- Destination -->
-        <div style="flex: 1; min-width: 0; text-align: right;">
-          <div style="font-size: 32px; font-weight: 900; color: #1b1c1c; line-height: 1;">${destCode}</div>
-          <div style="font-size: 13px; font-weight: 800; color: #1b1c1c; margin-top: 4px; padding: 2px 0;">${destInfo.city}</div>
-          <div style="font-size: 11px; color: #566476; margin-top: 1px; line-height: 1.3;">${destInfo.name}</div>
-          <div style="font-size: 13px; font-weight: 800; color: #005cab; margin-top: 6px;">${arrTime}</div>
-          <div style="display: inline-block; font-size: 10px; font-weight: 800; color: #005cab; background: #e0f2fe; border: 1px solid #bae6fd; padding: 2px 8px; border-radius: 4px; margin-top: 5px; white-space: nowrap;">
-            ${destInfo.terminal || 'Terminal 2'} (Arrival)
+          <!-- Journey Indicator -->
+          <div style="flex: 1; display: flex; flex-direction: column; align-items: center; justify-content: center; padding: 0 10px; flex-shrink: 0;">
+            <div style="font-size: 10px; font-weight: 700; color: #525f71; white-space: nowrap;">${sDuration} • Non-Stop</div>
+            <div style="display: flex; align-items: center; width: 100%; max-width: 140px; margin: 6px 0;">
+              <div style="height: 2px; flex: 1; background: #c0c7d6;"></div>
+              <div style="color: #005cab; margin: 0 4px; display: flex; align-items: center;">${ICON_PLANE}</div>
+              <div style="height: 2px; flex: 1; background: #c0c7d6;"></div>
+            </div>
+            <div style="font-size: 9px; color: #047857; font-weight: 700; white-space: nowrap;">Direct Flight</div>
+          </div>
+
+          <!-- Destination -->
+          <div style="flex: 1; min-width: 0; text-align: right;">
+            <div style="font-size: 32px; font-weight: 900; color: #1b1c1c; line-height: 1;">${sDestCode}</div>
+            <div style="font-size: 13px; font-weight: 800; color: #1b1c1c; margin-top: 4px; padding: 2px 0;">${sDestInfo.city}</div>
+            <div style="font-size: 11px; color: #566476; margin-top: 1px; line-height: 1.3;">${sDestInfo.name}</div>
+            <div style="font-size: 13px; font-weight: 800; color: #005cab; margin-top: 6px;">${sArrTime}</div>
+            <div style="display: inline-block; font-size: 10px; font-weight: 800; color: #005cab; background: #e0f2fe; border: 1px solid #bae6fd; padding: 2px 8px; border-radius: 4px; margin-top: 5px; white-space: nowrap;">
+              ${sec.destinationTerminal || sDestInfo.terminal || 'Terminal 2'} (Arrival)
+            </div>
           </div>
         </div>
-      </div>
+      </div>`;
+      }).join('')}
     </div>
   </div>
 
@@ -488,11 +504,11 @@ function buildTicketHtml(ticket) {
   </div>
 
   <!-- 5. Fare & Payment Breakdown -->
-  <div style="margin-bottom: 16px;">
-    <div style="font-size: 11px; font-weight: 800; color: #005cab; text-transform: uppercase; letter-spacing: 0.5px; margin-bottom: 6px;">
+  <div style="margin-bottom: 10px;">
+    <div style="font-size: 11px; font-weight: 800; color: #005cab; text-transform: uppercase; letter-spacing: 0.5px; margin-bottom: 5px;">
       4. Fare &amp; Payment Breakdown
     </div>
-    <div style="display: grid; grid-template-columns: 7fr 5fr; gap: 16px; background: #fbf9f8; border: 1px solid #E6E6E6; border-radius: 10px; padding: 14px 18px;">
+    <div style="display: grid; grid-template-columns: 7fr 5fr; gap: 14px; background: #fbf9f8; border: 1px solid #E6E6E6; border-radius: 10px; padding: 10px 16px;">
       <div style="font-size: 11px; color: #1b1c1c;">
         <div style="display: flex; justify-content: space-between; padding: 5px 0; border-bottom: 1px solid #E6E6E6;">
           <span>Air Transportation Base Fare</span>
@@ -541,7 +557,7 @@ function buildTicketHtml(ticket) {
   </div>
 
   <!-- Scannable 1D Barcode Strip -->
-  <div style="margin-top: 14px; border-top: 1px dashed #c0c7d6; padding-top: 10px; text-align: center;">
+  <div style="margin-top: 10px; border-top: 1px dashed #c0c7d6; padding-top: 8px; text-align: center;">
     <div style="margin: 0 auto; display: flex; justify-content: center;">
       ${barcodeSvg}
     </div>
@@ -550,48 +566,181 @@ function buildTicketHtml(ticket) {
 </html>`;
 }
 
-function buildBoardingPassHtml(bp) {
+function buildBoardingPassCardHtml(bp, leg = null, showBadge = false, legIdx = 0) {
+  const source = leg || bp;
   const pnr = bp.pnr || 'SK79WQ';
   const rawPaxName = bp.passengerName || 'RIVERA / ALEX MR';
   const passengerName = String(rawPaxName).toUpperCase();
-  const carrier = bp.carrier || 'Skybound Wings';
-  const flightNumber = bp.flightNumber || 'SK-402';
-  const carrierCode = (bp.carrierCode || flightNumber.split('-')[0] || 'SK').toUpperCase();
+  const carrier = source.carrier || bp.carrier || 'Skybound Wings';
+  const flightNumber = source.flightNumber || bp.flightNumber || 'SK-402';
+  const carrierCode = (source.carrierCode || bp.carrierCode || flightNumber.split('-')[0] || 'SK').toUpperCase();
   const carrierBrand = carrier.replace(/\s*\([A-Z0-9]+\)/gi, '').trim();
+  const legLabel = showBadge ? (source.legLabel || (legIdx === 0 ? 'Departure' : 'Return')) : null;
 
-  const originCode = (bp.origin || 'DEL').toUpperCase();
-  const destCode = (bp.destination || 'BLR').toUpperCase();
+  const originCode = (source.origin || bp.origin || 'DEL').toUpperCase();
+  const destCode = (source.destination || bp.destination || 'BLR').toUpperCase();
 
-  const originInfo = AIRPORT_DIRECTORY[originCode] || { city: bp.originCity || 'Delhi', name: 'Delhi / T3', terminal: 'Terminal 3', shortTerm: 'T3' };
-  const destInfo = AIRPORT_DIRECTORY[destCode] || { city: bp.destinationCity || 'Bengaluru', name: 'Bengaluru / T2', terminal: 'Terminal 2', shortTerm: 'T2' };
+  const originInfo = AIRPORT_DIRECTORY[originCode] || { city: source.originCity || bp.originCity || 'Delhi', name: 'Delhi / T3', terminal: 'Terminal 3', shortTerm: 'T3' };
+  const destInfo = AIRPORT_DIRECTORY[destCode] || { city: source.destinationCity || bp.destinationCity || 'Bengaluru', name: 'Bengaluru / T2', terminal: 'Terminal 2', shortTerm: 'T2' };
 
-  const seatNumber = bp.seatNumber || '14A';
+  const seatNumber = source.seatNumber || bp.seatNumber || '14A';
   const cabinClass = (bp.cabinClass || 'ECONOMY').toUpperCase();
-  const flightTimes = calculateFlightTimes(bp.departureTime || bp.scheduledDeparture || '21:10');
-  const departureDate = cleanIssueDate(bp.departureDate || '12 Oct 2026');
-  const boardingTime = flightTimes.boardingTime;
-  const gateCloseTime = flightTimes.gateCloseTime;
-  const terminal = bp.terminal || originInfo.terminal || 'Terminal 3';
-  const gate = bp.gate || '18B';
-  const boardingGroup = bp.boardingGroup || 'ZONE 2';
+  const flightTimes = calculateFlightTimes(source.departureTime || source.scheduledDeparture || bp.departureTime || '21:10');
+  const departureDate = cleanIssueDate(source.departureDate || bp.departureDate || '12 Oct 2026');
+  const boardingTime = source.boardingTime || flightTimes.boardingTime;
+  const gateCloseTime = source.gateCloseTime || flightTimes.gateCloseTime;
+  const durationMins = source.durationMinutes || bp.durationMinutes || 120;
+  const durationLabel = `${Math.floor(durationMins / 60)}h ${durationMins % 60}m`;
+  const terminal = source.terminal || source.originTerminal || originInfo.terminal || 'Terminal 3';
+  const gate = source.gate || bp.gate || '18B';
+  const boardingGroup = source.boardingGroup || bp.boardingGroup || 'ZONE 2';
   const seqNumber = bp.seqNumber || '0042';
   const ticketNumber = bp.ticketNumber || '402-9823410921';
   const foodOption = bp.foodOption || bp.mealPreference || 'Gluten-Free Meal';
   const cleanMeal = formatCleanMealName(foodOption);
   const ssrMealCode = bp.ssrCode || getSsrMealCode(foodOption);
-  
-  // Clean single bag tag reference (prevent duplicate CABIN: 7KG)
-  const rawBagTag = bp.baggageTag || `SK-${Math.floor(100000 + Math.random() * 900000)}`;
+  const rawBagTag = source.baggageTag || bp.baggageTag || `SK-${Math.floor(100000 + Math.random() * 900000)}`;
   const bagTagRef = String(rawBagTag).replace(/\s*•\s*CABIN:\s*\d+KG/gi, '').trim();
-
   const airlineLogoB64 = getAirlineLogo(carrierCode, carrier);
-
   const cleanPnr = pnr.padEnd(7, ' ').substring(0, 7);
   const cleanFlight = String(flightNumber).replace(/[^0-9]/g, '').padStart(4, '0').substring(0, 4);
-  const bcbpCode = bp.barcodeString || `M1${passengerName.padEnd(20, ' ').substring(0, 20)}E${cleanPnr} ${originCode}${destCode}${carrierCode.padEnd(3, ' ')} ${cleanFlight} 285Y0${seatNumber}0042 147>2180`;
-
+  const bcbpCode = source.barcodeString || bp.barcodeString || `M1${passengerName.padEnd(20, ' ').substring(0, 20)}E${cleanPnr} ${originCode}${destCode}${carrierCode.padEnd(3, ' ')} ${cleanFlight} 285Y0${seatNumber}0042 147>2180`;
   const barcode2DSvg = generate2DMatrixBarcodeSvg(bcbpCode, 64, 64);
   const stubBarcode1DSvg = generateSvgBarcode(`${carrierCode} ${ticketNumber.replace(/[^0-9]/g, '').substring(0, 10)} ${seatNumber}`, 180, 32);
+
+  return `
+  <div style="width: 840px; height: 395px; display: flex; background: #ffffff; border-radius: 12px; border: 1.5px solid #d1d5db; overflow: hidden; position: relative; page-break-inside: avoid; margin-bottom: 12px;">
+    <div style="position: absolute; top: 0; left: 0; right: 0; height: 5px; background: #005cab;"></div>
+    <div style="flex: 2.4; padding: 20px 24px 16px 24px; display: flex; flex-direction: column; justify-content: space-between;">
+      <div style="display: flex; justify-content: space-between; align-items: center; border-bottom: 1.5px solid #E6E6E6; padding-bottom: 8px;">
+        <div style="display: flex; align-items: center; gap: 10px;">
+          ${airlineLogoB64
+            ? `<img src="${airlineLogoB64}" style="height: 32px; width: auto; max-width: 110px; object-fit: contain; border-radius: 4px; flex-shrink: 0;" alt="${carrier}" />`
+            : `<div style="width: 36px; height: 36px; border-radius: 8px; background: #005cab; color: #ffffff; display: flex; align-items: center; justify-content: center; flex-shrink: 0;">${ICON_PLANE}</div>`}
+          <div>
+            <div style="display: flex; align-items: center; gap: 6px;">
+              <span style="font-size: 14px; font-weight: 900; color: #005cab; letter-spacing: 0.2px; white-space: nowrap;">${carrier.toUpperCase()}</span>
+              ${legLabel ? `<span style="font-size: 8.5px; font-weight: 800; text-transform: uppercase; background: #005cab; color: #ffffff; padding: 2px 6px; border-radius: 4px; white-space: nowrap;">${legLabel}</span>` : ''}
+            </div>
+            <div style="font-size: 9.5px; font-weight: 700; color: #1b1c1c; white-space: nowrap; margin-top: 2px;">FLIGHT ${flightNumber} • ${departureDate}</div>
+          </div>
+        </div>
+        <div style="display: flex; gap: 6px; align-items: center; flex-shrink: 0;">
+          <span style="font-size: 10px; font-weight: 800; background: #005cab; color: #ffffff; padding: 4px 10px; border-radius: 4px; line-height: 1; white-space: nowrap;">DOCS OK</span>
+          <span style="font-size: 10px; font-weight: 800; background: #d3e1f6; color: #005cab; padding: 4px 10px; border-radius: 4px; line-height: 1; white-space: nowrap;">SKY PRIORITY</span>
+          <span style="font-size: 10px; font-weight: 800; background: #d1fae5; color: #065f46; padding: 4px 10px; border-radius: 4px; line-height: 1; white-space: nowrap;">SSR: ${ssrMealCode}</span>
+        </div>
+      </div>
+      <div style="margin: 10px 0;">
+        <div style="display: flex; justify-content: space-between; align-items: flex-end; margin-bottom: 8px;">
+          <div>
+            <div style="font-size: 8.5px; font-weight: 800; text-transform: uppercase; color: #566476;">Passenger Name</div>
+            <div style="font-size: 18px; font-weight: 900; color: #1b1c1c;">${passengerName}</div>
+          </div>
+          <div style="text-align: right; font-size: 10.5px;">
+            <span style="color: #566476;">E-Ticket:</span> <strong style="color: #1b1c1c;">${ticketNumber}</strong>
+            <span style="margin-left: 8px; color: #566476;">PNR:</span> <strong style="color: #005cab; font-size: 13px;">${pnr}</strong>
+          </div>
+        </div>
+        <div style="display: flex; justify-content: space-between; align-items: center; background: #F2F8FF; border: 1px solid #d3e1f6; border-radius: 10px; padding: 12px 20px;">
+          <div>
+            <div style="font-size: 9px; font-weight: 800; color: #566476; text-transform: uppercase;">ORIGIN</div>
+            <div style="font-size: 32px; font-weight: 900; color: #1b1c1c; line-height: 1.1;">${originCode}</div>
+            <div style="font-size: 12px; font-weight: 800; color: #1b1c1c;">${originInfo.city}</div>
+            <div style="display: inline-block; font-size: 9px; font-weight: 800; color: #005cab; background: #e0f2fe; border: 1px solid #bae6fd; padding: 2px 8px; border-radius: 4px; margin-top: 4px;">${terminal}</div>
+          </div>
+          <div style="display: flex; flex-direction: column; align-items: center; padding: 0 10px;">
+            <div style="font-size: 10px; font-weight: 800; color: #525f71;">NON-STOP</div>
+            <div style="display: flex; align-items: center; gap: 6px; width: 120px; margin: 6px 0;">
+              <div style="height: 2px; flex: 1; background: #005cab;"></div>
+              <div style="color: #005cab;">${ICON_PLANE}</div>
+              <div style="height: 2px; flex: 1; background: #005cab;"></div>
+            </div>
+            <div style="font-size: 9.5px; font-weight: 700; color: #566476;">${durationLabel}</div>
+          </div>
+          <div style="text-align: right;">
+            <div style="font-size: 9px; font-weight: 800; color: #566476; text-transform: uppercase;">DESTINATION</div>
+            <div style="font-size: 32px; font-weight: 900; color: #1b1c1c; line-height: 1.1;">${destCode}</div>
+            <div style="font-size: 12px; font-weight: 800; color: #1b1c1c;">${destInfo.city}</div>
+            <div style="display: inline-block; font-size: 9px; font-weight: 800; color: #005cab; background: #e0f2fe; border: 1px solid #bae6fd; padding: 2px 8px; border-radius: 4px; margin-top: 4px;">${source.destinationTerminal || destInfo.terminal}</div>
+          </div>
+        </div>
+      </div>
+      <div style="display: grid; grid-template-columns: 1fr 1.2fr 1fr 1fr; gap: 8px; margin-bottom: 8px;">
+        <div style="background: #fbf9f8; border: 1px solid #E6E6E6; border-radius: 8px; padding: 6px 8px; text-align: center; min-height: 62px; display: flex; flex-direction: column; justify-content: center;">
+          <div style="font-size: 8px; font-weight: 800; color: #566476; text-transform: uppercase;">Boarding Gate</div>
+          <div style="font-size: 20px; font-weight: 900; color: #1b1c1c;">${gate}</div>
+        </div>
+        <div style="background: #0075d7; color: #ffffff; border-radius: 8px; padding: 6px 8px; text-align: center; min-height: 62px; display: flex; flex-direction: column; justify-content: center;">
+          <div style="font-size: 8px; font-weight: 800; text-transform: uppercase; opacity: 0.9;">Boarding Time</div>
+          <div style="font-size: 20px; font-weight: 900;">${boardingTime}</div>
+          <div style="font-size: 8.5px; font-weight: 800; opacity: 0.95;">Closes ${gateCloseTime}</div>
+        </div>
+        <div style="background: #fbf9f8; border: 1px solid #E6E6E6; border-radius: 8px; padding: 6px 8px; text-align: center; min-height: 62px; display: flex; flex-direction: column; justify-content: center;">
+          <div style="font-size: 8px; font-weight: 800; color: #566476; text-transform: uppercase;">Zone / Group</div>
+          <div style="font-size: 18px; font-weight: 900; color: #525f71;">${boardingGroup}</div>
+          <div style="font-size: 8.5px; font-weight: 700; color: #566476;">SEQ ${seqNumber}</div>
+        </div>
+        <div style="background: #fbf9f8; border: 2px solid #005cab; border-radius: 8px; padding: 6px 8px; text-align: center; min-height: 62px; display: flex; flex-direction: column; justify-content: center;">
+          <div style="font-size: 8px; font-weight: 900; color: #005cab; text-transform: uppercase;">Seat</div>
+          <div style="font-size: 20px; font-weight: 900; color: #005cab;">${seatNumber}</div>
+          <div style="font-size: 8px; font-weight: 700; color: #1b1c1c;">${cabinClass} / Win</div>
+        </div>
+      </div>
+      <div style="border-top: 1px solid #E6E6E6; padding-top: 8px; display: flex; align-items: center; justify-content: space-between; gap: 12px;">
+        <div style="display: flex; align-items: center; gap: 12px;">
+          <div style="flex-shrink: 0; background: #1b1c1c; border-radius: 4px; padding: 2px;">${barcode2DSvg}</div>
+          <div style="font-size: 9px; color: #404754; line-height: 1.4;">
+            <div style="font-weight: 800; color: #005cab;">SECURE ELECTRONIC BOARDING PASS</div>
+            <div style="color: #1b1c1c; font-weight: 700; margin-top: 2px;">BAG TAG: ${bagTagRef} • CABIN: 7KG</div>
+            <div style="color: #047857; font-weight: 700; margin-top: 1px;">${ICON_CHECK} ${cleanMeal} (${ssrMealCode})</div>
+          </div>
+        </div>
+        <div style="text-align: right; font-size: 9px; color: #566476;">
+          <div style="font-weight: 700; color: #1b1c1c;">Gate closes 20 min prior</div>
+          <div style="color: #b45309; font-weight: 700;">Valid Govt Photo ID Required</div>
+        </div>
+      </div>
+    </div>
+    <div style="width: 1px; border-left: 2px dashed #cbd5e1;"></div>
+    <div style="flex: 1.1; background: #fbf9f8; padding: 20px 18px 16px 18px; display: flex; flex-direction: column; justify-content: space-between;">
+      <div>
+        <div style="display: flex; justify-content: space-between; align-items: center; border-bottom: 1px solid #E6E6E6; padding-bottom: 8px; margin-bottom: 8px;">
+          <span style="font-size: 14px; font-weight: 900; color: #005cab; white-space: nowrap;">${carrierBrand}</span>
+          <span style="font-size: 9px; font-weight: 800; color: #005cab; text-transform: uppercase;">${legLabel ? legLabel.toUpperCase() : 'FLIGHT STUB'}</span>
+        </div>
+        <div style="margin-bottom: 6px;">
+          <div style="font-size: 8px; font-weight: 800; text-transform: uppercase; color: #566476;">Passenger</div>
+          <div style="font-size: 12px; font-weight: 900; color: #1b1c1c;">${passengerName}</div>
+        </div>
+        <div style="display: grid; grid-template-columns: 1fr 1fr; gap: 6px; font-size: 10px; margin-bottom: 6px;">
+          <div><span style="font-size: 8px; color: #566476; text-transform: uppercase; display: block;">Flight</span><strong>${flightNumber}</strong></div>
+          <div><span style="font-size: 8px; color: #566476; text-transform: uppercase; display: block;">Date</span><strong>${departureDate}</strong></div>
+        </div>
+        <div style="display: grid; grid-template-columns: 1fr 1fr; gap: 6px; font-size: 10px; margin-bottom: 6px;">
+          <div><span style="font-size: 8px; color: #566476; text-transform: uppercase; display: block;">Route</span><strong>${originCode} → ${destCode}</strong></div>
+          <div><span style="font-size: 8px; color: #566476; text-transform: uppercase; display: block;">Gate</span><strong>${gate}</strong></div>
+        </div>
+        <div style="display: grid; grid-template-columns: 1fr 1fr; gap: 6px; background: #ffffff; border: 1px solid #E6E6E6; border-radius: 8px; padding: 6px 8px; margin-bottom: 6px;">
+          <div><div style="font-size: 8px; font-weight: 800; color: #005cab; text-transform: uppercase;">Seat</div><div style="font-size: 18px; font-weight: 900; color: #005cab;">${seatNumber}</div></div>
+          <div><div style="font-size: 8px; font-weight: 800; color: #566476; text-transform: uppercase;">Boarding</div><div style="font-size: 18px; font-weight: 900; color: #1b1c1c;">${boardingTime}</div></div>
+        </div>
+        <div style="display: flex; justify-content: space-between; font-size: 9px; color: #566476;">
+          <span>PNR: <strong style="color: #1b1c1c;">${pnr}</strong></span>
+          <span>SEQ: <strong style="color: #1b1c1c;">${seqNumber}</strong></span>
+          <span><strong>${boardingGroup}</strong></span>
+        </div>
+      </div>
+      <div style="border-top: 1px solid #E6E6E6; padding-top: 8px; text-align: center;">${stubBarcode1DSvg}</div>
+    </div>
+  </div>`;
+}
+
+function buildBoardingPassHtml(bp) {
+  const pnr = bp.pnr || 'SK79WQ';
+  const passengerName = String(bp.passengerName || 'RIVERA / ALEX MR').toUpperCase();
+  const bpLegs = Array.isArray(bp.legs) && bp.legs.length > 0 ? bp.legs : [bp];
+  const totalHeight = bpLegs.length * 395 + Math.max(0, bpLegs.length - 1) * 12;
 
   return `<!DOCTYPE html>
 <html lang="en">
@@ -600,223 +749,13 @@ function buildBoardingPassHtml(bp) {
   <title>Boarding Pass - ${pnr} - ${passengerName}</title>
   <style>
     ${EMBEDDED_FONTS_CSS}
-    @page {
-      size: 840px 395px;
-      margin: 0;
-    }
-    * {
-      box-sizing: border-box;
-      margin: 0;
-      padding: 0;
-      font-family: 'Inter', -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif;
-      -webkit-font-smoothing: antialiased;
-      -moz-osx-font-smoothing: grayscale;
-      text-rendering: optimizeLegibility;
-      -webkit-print-color-adjust: exact !important;
-      print-color-adjust: exact !important;
-    }
-    body {
-      background: #ffffff;
-      margin: 0;
-      padding: 0;
-      width: 840px;
-      height: 395px;
-      font-size: 11px;
-      line-height: 1.4;
-      overflow: hidden;
-    }
+    @page { size: 840px ${totalHeight}px; margin: 0; }
+    * { box-sizing: border-box; margin: 0; padding: 0; font-family: 'Inter', -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif; -webkit-print-color-adjust: exact !important; print-color-adjust: exact !important; }
+    body { background: #ffffff; margin: 0; padding: 0; width: 840px; font-size: 11px; line-height: 1.4; }
   </style>
 </head>
 <body>
-  <div style="width: 840px; height: 395px; display: flex; background: #ffffff; border-radius: 12px; border: 1.5px solid #d1d5db; overflow: hidden; position: relative;">
-    
-    <!-- Top Accent Stripe -->
-    <div style="position: absolute; top: 0; left: 0; right: 0; height: 5px; background: #005cab;"></div>
-
-    <!-- 1. MAIN CARRIER BOARDING PASS PORTION (LEFT - 68%) -->
-    <div style="flex: 2.4; padding: 20px 24px 16px 24px; display: flex; flex-direction: column; justify-content: space-between;">
-      
-      <!-- Header -->
-      <div style="display: flex; justify-content: space-between; align-items: center; border-bottom: 1.5px solid #E6E6E6; padding-bottom: 8px;">
-        <div style="display: flex; align-items: center; gap: 10px;">
-          ${airlineLogoB64 
-            ? `<img src="${airlineLogoB64}" style="height: 32px; width: auto; max-width: 110px; object-fit: contain; border-radius: 4px; flex-shrink: 0;" alt="${carrier}" />`
-            : `<div style="width: 36px; height: 36px; border-radius: 8px; background: #005cab; color: #ffffff; display: flex; align-items: center; justify-content: center; flex-shrink: 0;">
-                 <svg width="20" height="20" viewBox="0 0 24 24" fill="currentColor"><path d="M21 16v-2l-8-5V3.5c0-.83-.67-1.5-1.5-1.5S10 2.67 10 3.5V9l-8 5v2l8-2.5V19l-2 1.5V22l3.5-1 3.5 1v-1.5L13 19v-5.5l8 2.5z"/></svg>
-               </div>`
-          }
-          <div>
-            <div style="font-size: 14px; font-weight: 900; color: #005cab; letter-spacing: 0.2px; white-space: nowrap;">${carrier.toUpperCase()}</div>
-            <div style="font-size: 9.5px; font-weight: 700; color: #1b1c1c; white-space: nowrap; margin-top: 2px;">FLIGHT ${flightNumber} • ${departureDate}</div>
-          </div>
-        </div>
-
-        <!-- Security & Priority Badges -->
-        <div style="display: flex; gap: 6px; align-items: center; flex-shrink: 0;">
-          <span style="display: inline-flex; align-items: center; justify-content: center; font-size: 10px; font-weight: 800; background: #005cab; color: #ffffff; padding: 4px 10px; border-radius: 4px; line-height: 1; white-space: nowrap; flex-shrink: 0;">DOCS OK</span>
-          <span style="display: inline-flex; align-items: center; justify-content: center; font-size: 10px; font-weight: 800; background: #d3e1f6; color: #005cab; padding: 4px 10px; border-radius: 4px; line-height: 1; white-space: nowrap; flex-shrink: 0;">SKY PRIORITY</span>
-          <span style="display: inline-flex; align-items: center; justify-content: center; font-size: 10px; font-weight: 800; background: #d1fae5; color: #065f46; padding: 4px 10px; border-radius: 4px; line-height: 1; white-space: nowrap; flex-shrink: 0;">SSR: ${ssrMealCode}</span>
-        </div>
-      </div>
-
-      <!-- Passenger Identifiers & Route Banner -->
-      <div style="margin: 10px 0;">
-        <div style="display: flex; justify-content: space-between; align-items: flex-end; margin-bottom: 8px;">
-          <div>
-            <div style="font-size: 8.5px; font-weight: 800; text-transform: uppercase; color: #566476; letter-spacing: 0.5px;">Passenger Name</div>
-            <div style="font-size: 18px; font-weight: 900; color: #1b1c1c; line-height: 1.2; padding-top: 2px;">${passengerName}</div>
-          </div>
-          <div style="text-align: right; font-size: 10.5px; flex-shrink: 0;">
-            <span style="color: #566476;">E-Ticket:</span> <strong style="color: #1b1c1c; font-variant-numeric: tabular-nums;">${ticketNumber}</strong>
-            <span style="margin-left: 8px; color: #566476;">PNR:</span> <strong style="color: #005cab; font-size: 13px; font-variant-numeric: tabular-nums; letter-spacing: 0.5px;">${pnr}</strong>
-          </div>
-        </div>
-
-        <!-- Clean Route Box -->
-        <div style="display: flex; justify-content: space-between; align-items: center; background: #F2F8FF; border: 1px solid #d3e1f6; border-radius: 10px; padding: 12px 20px;">
-          <div>
-            <div style="font-size: 9px; font-weight: 800; color: #566476; text-transform: uppercase; letter-spacing: 0.5px;">ORIGIN</div>
-            <div style="font-size: 32px; font-weight: 900; color: #1b1c1c; line-height: 1.1; margin: 2px 0;">${originCode}</div>
-            <div style="font-size: 12px; font-weight: 800; color: #1b1c1c; margin-top: 2px;">${originInfo.city}</div>
-            <div style="display: inline-block; font-size: 9px; font-weight: 800; color: #005cab; background: #e0f2fe; border: 1px solid #bae6fd; padding: 2px 8px; border-radius: 4px; margin-top: 4px; white-space: nowrap;">${originInfo.terminal}</div>
-          </div>
-
-          <div style="display: flex; flex-direction: column; align-items: center; padding: 0 10px; flex-shrink: 0;">
-            <div style="font-size: 10px; font-weight: 800; color: #525f71; letter-spacing: 0.5px; white-space: nowrap;">NON-STOP</div>
-            <div style="display: flex; align-items: center; gap: 6px; width: 120px; margin: 6px 0;">
-              <div style="height: 2px; flex: 1; background: #005cab;"></div>
-              <div style="color: #005cab; display: flex; align-items: center;">${ICON_PLANE}</div>
-              <div style="height: 2px; flex: 1; background: #005cab;"></div>
-            </div>
-            <div style="font-size: 9.5px; font-weight: 700; color: #566476; white-space: nowrap;">2h 45m</div>
-          </div>
-
-          <div style="text-align: right;">
-            <div style="font-size: 9px; font-weight: 800; color: #566476; text-transform: uppercase; letter-spacing: 0.5px;">DESTINATION</div>
-            <div style="font-size: 32px; font-weight: 900; color: #1b1c1c; line-height: 1.1; margin: 2px 0;">${destCode}</div>
-            <div style="font-size: 12px; font-weight: 800; color: #1b1c1c; margin-top: 2px;">${destInfo.city}</div>
-            <div style="display: inline-block; font-size: 9px; font-weight: 800; color: #005cab; background: #e0f2fe; border: 1px solid #bae6fd; padding: 2px 8px; border-radius: 4px; margin-top: 4px; white-space: nowrap;">${destInfo.terminal}</div>
-          </div>
-        </div>
-      </div>
-
-      <!-- 4 High-Visibility Logistics Cards -->
-      <div style="display: grid; grid-template-columns: 1fr 1.2fr 1fr 1fr; gap: 8px; margin-bottom: 8px;">
-        <div style="background: #fbf9f8; border: 1px solid #E6E6E6; border-radius: 8px; padding: 6px 8px; text-align: center; min-height: 62px; display: flex; flex-direction: column; justify-content: center; align-items: center;">
-          <div style="font-size: 8px; font-weight: 800; color: #566476; text-transform: uppercase;">Boarding Gate</div>
-          <div style="font-size: 20px; font-weight: 900; color: #1b1c1c; line-height: 1.1;">${gate}</div>
-          <div style="font-size: 8.5px; font-weight: 700; color: #005cab; white-space: nowrap;">${terminal}</div>
-        </div>
-
-        <div style="background: #0075d7; color: #ffffff; border-radius: 8px; padding: 6px 8px; text-align: center; min-height: 62px; display: flex; flex-direction: column; justify-content: center; align-items: center;">
-          <div style="font-size: 8px; font-weight: 800; text-transform: uppercase; opacity: 0.9;">Boarding Time</div>
-          <div style="font-size: 20px; font-weight: 900; line-height: 1.1;">${boardingTime}</div>
-          <div style="font-size: 8.5px; font-weight: 800; opacity: 0.95; white-space: nowrap;">Closes ${gateCloseTime}</div>
-        </div>
-
-        <div style="background: #fbf9f8; border: 1px solid #E6E6E6; border-radius: 8px; padding: 6px 8px; text-align: center; min-height: 62px; display: flex; flex-direction: column; justify-content: center; align-items: center;">
-          <div style="font-size: 8px; font-weight: 800; color: #566476; text-transform: uppercase;">Zone / Group</div>
-          <div style="font-size: 18px; font-weight: 900; color: #525f71; line-height: 1.1;">${boardingGroup}</div>
-          <div style="font-size: 8.5px; font-weight: 700; color: #566476;">SEQ ${seqNumber}</div>
-        </div>
-
-        <div style="background: #fbf9f8; border: 2px solid #005cab; border-radius: 8px; padding: 6px 8px; text-align: center; min-height: 62px; display: flex; flex-direction: column; justify-content: center; align-items: center;">
-          <div style="font-size: 8px; font-weight: 900; color: #005cab; text-transform: uppercase;">Seat</div>
-          <div style="font-size: 20px; font-weight: 900; color: #005cab; line-height: 1.1;">${seatNumber}</div>
-          <div style="font-size: 8px; font-weight: 700; color: #1b1c1c; white-space: nowrap; margin-top: 2px;">${cabinClass} / Win</div>
-        </div>
-      </div>
-
-      <!-- Scannable 2D Aztec Barcode -->
-      <div style="border-top: 1px solid #E6E6E6; padding-top: 8px; display: flex; align-items: center; justify-content: space-between; gap: 12px;">
-        <div style="display: flex; align-items: center; gap: 12px;">
-          <div style="flex-shrink: 0; background: #1b1c1c; border-radius: 4px; padding: 2px;">
-            ${barcode2DSvg}
-          </div>
-          <div style="font-size: 9px; color: #404754; line-height: 1.4;">
-            <div style="font-weight: 800; color: #005cab;">SECURE ELECTRONIC BOARDING PASS</div>
-            <div style="color: #1b1c1c; font-weight: 700; margin-top: 2px;">BAG TAG: ${bagTagRef} • CABIN: 7KG</div>
-            <div style="color: #047857; font-weight: 700; margin-top: 1px; display: flex; align-items: center;">${ICON_CHECK} ${cleanMeal} (${ssrMealCode})</div>
-          </div>
-        </div>
-
-        <div style="text-align: right; font-size: 9px; color: #566476; line-height: 1.3; flex-shrink: 0;">
-          <div style="font-weight: 700; color: #1b1c1c;">Gate closes 20 min prior</div>
-          <div style="color: #b45309; font-weight: 700;">Valid Govt Photo ID Required</div>
-        </div>
-      </div>
-
-    </div>
-
-    <!-- Perforation Line -->
-    <div style="width: 1px; border-left: 2px dashed #cbd5e1; margin: 0; position: relative;"></div>
-
-    <!-- 2. PASSENGER TEAR-OFF COUPON (RIGHT - 32%) -->
-    <div style="flex: 1.1; background: #fbf9f8; padding: 20px 18px 16px 18px; display: flex; flex-direction: column; justify-content: space-between;">
-      <div>
-        <div style="display: flex; justify-content: space-between; align-items: center; border-bottom: 1px solid #E6E6E6; padding-bottom: 8px; margin-bottom: 8px;">
-          <span style="font-size: 14px; font-weight: 900; color: #005cab; white-space: nowrap;">${carrierBrand}</span>
-          <span style="font-size: 9px; font-weight: 800; color: #005cab; text-transform: uppercase; letter-spacing: 0.5px; white-space: nowrap;">FLIGHT STUB</span>
-        </div>
-
-        <div style="margin-bottom: 6px;">
-          <div style="font-size: 8px; font-weight: 800; text-transform: uppercase; color: #566476;">Passenger</div>
-          <div style="font-size: 12px; font-weight: 900; color: #1b1c1c; line-height: 1.3; padding: 1px 0;">${passengerName}</div>
-        </div>
-
-        <div style="display: grid; grid-template-columns: 1fr 1fr; gap: 6px; font-size: 10px; margin-bottom: 6px;">
-          <div>
-            <span style="font-size: 8px; color: #566476; text-transform: uppercase; display: block;">Flight</span>
-            <strong style="color: #1b1c1c;">${flightNumber}</strong>
-          </div>
-          <div>
-            <span style="font-size: 8px; color: #566476; text-transform: uppercase; display: block;">Date</span>
-            <strong style="color: #1b1c1c;">${departureDate}</strong>
-          </div>
-        </div>
-
-        <div style="display: grid; grid-template-columns: 1fr 1fr; gap: 6px; font-size: 10px; margin-bottom: 6px;">
-          <div>
-            <span style="font-size: 8px; color: #566476; text-transform: uppercase; display: block;">Route</span>
-            <strong style="color: #1b1c1c; display: flex; align-items: center; gap: 2px;">
-              ${originCode}
-              <svg width="10" height="10" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round" style="display:inline-block;"><line x1="5" y1="12" x2="19" y2="12"></line><polyline points="12 5 19 12 12 19"></polyline></svg>
-              ${destCode}
-            </strong>
-          </div>
-          <div>
-            <span style="font-size: 8px; color: #566476; text-transform: uppercase; display: block;">Gate</span>
-            <strong style="color: #1b1c1c;">${gate}</strong>
-          </div>
-        </div>
-
-        <div style="display: grid; grid-template-columns: 1fr 1fr; gap: 6px; background: #ffffff; border: 1px solid #E6E6E6; border-radius: 8px; padding: 6px 8px; min-height: 48px; margin-bottom: 6px;">
-          <div>
-            <div style="font-size: 8px; font-weight: 800; color: #005cab; text-transform: uppercase;">Seat</div>
-            <div style="font-size: 18px; font-weight: 900; color: #005cab; line-height: 1.1;">${seatNumber}</div>
-          </div>
-          <div>
-            <div style="font-size: 8px; font-weight: 800; color: #566476; text-transform: uppercase;">Boarding</div>
-            <div style="font-size: 18px; font-weight: 900; color: #1b1c1c; line-height: 1.1;">${boardingTime}</div>
-          </div>
-        </div>
-
-        <div style="display: flex; justify-content: space-between; font-size: 9px; color: #566476;">
-          <span>PNR: <strong style="color: #1b1c1c; font-variant-numeric: tabular-nums;">${pnr}</strong></span>
-          <span>SEQ: <strong style="color: #1b1c1c; font-variant-numeric: tabular-nums;">${seqNumber}</strong></span>
-          <span><strong>${boardingGroup}</strong></span>
-        </div>
-      </div>
-
-      <div style="border-top: 1px solid #E6E6E6; padding-top: 8px; text-align: center;">
-        <div style="margin: 0 auto; display: flex; justify-content: center;">
-          ${stubBarcode1DSvg}
-        </div>
-      </div>
-
-    </div>
-
-  </div>
+  ${bpLegs.map((leg, idx) => buildBoardingPassCardHtml(bp, leg, bpLegs.length >= 2, idx)).join('')}
 </body>
 </html>`;
 }
@@ -849,12 +788,14 @@ async function generateBoardingPassPdfBuffer(bp) {
   const browser = await getBrowser();
   const page = await browser.newPage();
   try {
+    const bpLegs = Array.isArray(bp.legs) && bp.legs.length > 0 ? bp.legs : [bp];
+    const totalHeight = bpLegs.length * 395 + Math.max(0, bpLegs.length - 1) * 12;
     const html = buildBoardingPassHtml(bp);
     await page.setContent(html, { waitUntil: 'networkidle' });
     await page.evaluate(() => document.fonts.ready);
     const pdfBuffer = await page.pdf({
       width: '840px',
-      height: '395px',
+      height: `${totalHeight}px`,
       printBackground: true,
       preferCSSPageSize: true
     });
