@@ -1,8 +1,12 @@
 {
   "name": "server",
+  "private": true,
   "version": "1.0.0",
-  "description": "",
+  "description": "Horizon-X Sandbox OTA Backend API (Express + Sequelize/SQLite)",
   "main": "index.js",
+  "engines": {
+    "node": ">=20.0.0"
+  },
   "scripts": {
     "start": "node index.js",
     "test": "jest --runInBand --detectOpenHandles",

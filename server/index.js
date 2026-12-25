@@ -1395,8 +1395,8 @@ if (NODE_ENV !== 'test') {
 
       await seedCancellationDefaults();
 
-      app.listen(PORT, () => {
-        console.log(`🚀 Horizon-X Engine airborne on http://localhost:${PORT}`);
+      app.listen(PORT, '0.0.0.0', () => {
+        console.log(`🚀 Horizon-X Engine airborne on http://0.0.0.0:${PORT}`);
       });
     })
     .catch(err => console.error('❌ Database bootstrap failed:', err));
