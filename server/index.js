@@ -416,6 +416,13 @@ app.post('/api/admin/reset-password', async (req, res) => {
       });
     }
 
+    const isSameAsOld = await bcrypt.compare(newPassword, await getAdminPwHash());
+    if (isSameAsOld) {
+      return res.status(400).json({
+        error: 'New password cannot be the same as your current password. Please choose a different password.'
+      });
+    }
+
     _adminPwHash = await bcrypt.hash(newPassword, 10);
 
     res.status(200).json({

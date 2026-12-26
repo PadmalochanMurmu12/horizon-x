@@ -1,6 +1,6 @@
 import React, { useState, useEffect } from 'react';
 import { useNavigate } from 'react-router-dom';
-import { ShieldCheck, Plane, AlertTriangle, Lock, User, Flame, Compass } from 'lucide-react';
+import { ShieldCheck, Plane, AlertTriangle, Lock, User, Flame, Compass, Eye, EyeOff } from 'lucide-react';
 import axios from 'axios';
 import { ADMIN_ENDPOINTS } from '../../services/api';
 import ThemeToggle from '../../components/ThemeToggle';
@@ -8,7 +8,8 @@ import ThemeToggle from '../../components/ThemeToggle';
 export default function AdminLogin({ token, setToken }) {
   const [username, setUsername] = useState('');
   const [password, setPassword] = useState('');
-  const [status, setStatus] = useState('idle'); // 'idle' | 'takeoff' | 'crash'
+  const [showPassword, setShowPassword] = useState(false);
+  const [status, setStatus] = useState('idle'); // 'idle' | 'submitting' | 'takeoff' | 'crash'
   const [errorMsg, setErrorMsg] = useState('');
   const navigate = useNavigate();
 
@@ -26,6 +27,7 @@ export default function AdminLogin({ token, setToken }) {
     e.preventDefault();
     if (status !== 'idle') return;
     setErrorMsg('');
+    setStatus('submitting');
     
     try {
       const res = await axios.post(ADMIN_ENDPOINTS.LOGIN, { username, password });
@@ -256,23 +258,40 @@ export default function AdminLogin({ token, setToken }) {
             <div className="relative">
               <Lock size={15} className="absolute left-3.5 top-1/2 -translate-y-1/2 text-muted-foreground" />
               <input 
-                type="password" 
+                type={showPassword ? 'text' : 'password'} 
                 value={password} 
                 onChange={e => setPassword(e.target.value)} 
-                className="w-full bg-background border border-border pl-11 pr-4 py-3 rounded-xl text-sm text-foreground placeholder:text-muted-foreground focus:outline-none focus:border-[#0066FF] dark:focus:border-[#3B82F6] focus:bg-card focus:ring-2 focus:ring-ring/25 transition font-mono" 
+                className="w-full bg-background border border-border pl-11 pr-11 py-3 rounded-xl text-sm text-foreground placeholder:text-muted-foreground focus:outline-none focus:border-[#0066FF] dark:focus:border-[#3B82F6] focus:bg-card focus:ring-2 focus:ring-ring/25 transition font-mono" 
                 placeholder="••••••••"
                 required 
               />
+              <button
+                type="button"
+                onClick={() => setShowPassword(prev => !prev)}
+                aria-label={showPassword ? 'Hide password' : 'Show password'}
+                className="absolute right-3 top-1/2 -translate-y-1/2 text-muted-foreground hover:text-foreground transition-colors p-1 cursor-pointer focus:outline-none"
+              >
+                {showPassword ? <EyeOff size={16} /> : <Eye size={16} />}
+              </button>
             </div>
           </div>
 
           <button 
             type="submit" 
             disabled={status !== 'idle'} 
-            className="w-full mt-2 bg-[#0066FF] hover:bg-[#0052CC] dark:bg-[#3B82F6] dark:hover:bg-[#2563EB] text-white py-3.5 rounded-xl text-xs font-bold uppercase tracking-[0.15em] shadow-md hover:shadow-lg disabled:opacity-50 transition-all duration-200 flex items-center justify-center gap-2 cursor-pointer"
+            className="w-full mt-2 bg-[#0066FF] hover:bg-[#0052CC] dark:bg-[#3B82F6] dark:hover:bg-[#2563EB] text-white py-3.5 rounded-xl text-xs font-bold uppercase tracking-[0.15em] shadow-md hover:shadow-lg disabled:opacity-70 transition-all duration-200 flex items-center justify-center gap-2 cursor-pointer"
           >
-            <span>Enter Cockpit</span>
-            <Plane size={13} className="rotate-0 translate-y-[-0.5px]" />
+            {status === 'submitting' ? (
+              <>
+                <span className="inline-block w-3.5 h-3.5 border-2 border-white border-t-transparent rounded-full animate-spin" />
+                <span>Please Wait...</span>
+              </>
+            ) : (
+              <>
+                <span>Enter Cockpit</span>
+                <Plane size={13} className="rotate-0 translate-y-[-0.5px]" />
+              </>
+            )}
           </button>
         </form>
       </div>

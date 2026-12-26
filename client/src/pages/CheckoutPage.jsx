@@ -250,6 +250,8 @@ export default function CheckoutPage() {
     }
   });
   const [isWalletRedeemed, setIsWalletRedeemed] = useState(false);
+  // Persists through window.location.href redirect so button stays on "Connecting to Stripe..."
+  const [isConnectingStripe, setIsConnectingStripe] = useState(false);
 
   // Fetch Global Wallet Balance if user is authenticated
   useEffect(() => {
@@ -750,9 +752,16 @@ export default function CheckoutPage() {
 
   // Execution of Stripe Checkout Session Creation
   const executePaymentCheckout = async () => {
+    const originalTotal = Number(pricing.totalPayable);
+    const currentWallet = walletBalance !== null ? Number(walletBalance) : 0;
+    const isFullWalletPay = isWalletRedeemed && Math.min(currentWallet, originalTotal) >= originalTotal;
+
     dispatch(resetPaymentState());
     dispatch(setCheckoutLoading(true));
     dispatch(setCheckoutError(null));
+    if (!isFullWalletPay) {
+      setIsConnectingStripe(true);
+    }
 
     try {
       // Build legs payload for checkout session
@@ -781,6 +790,7 @@ export default function CheckoutPage() {
       // Client-side guard: ensure Round-Trip bookings always carry both Departure & Return flights
       if (tripType === 'ROUND_TRIP' && (legs.length < 2 || legs.length > 4)) {
         const validationMsg = 'Please select both departure and return flights for a Round-Trip booking.';
+        setIsConnectingStripe(false);
         dispatch(setCheckoutError(validationMsg));
         setToast({ type: 'error', message: validationMsg });
         return;
@@ -855,12 +865,13 @@ export default function CheckoutPage() {
 
       // Case 1: 100% Paid via Horizon-X Passenger Wallet (Direct Confirmation)
       if (data.data?.isPaidViaWallet || data.data?.status === 'CONFIRMED' || !data.data?.checkoutUrl) {
+        setIsConnectingStripe(false);
         dispatch(setReviewModalOpen(false));
         navigate(`/booking/success?pnr=${data.data.pnr}&paid_via_wallet=true`);
         return;
       }
 
-      // Case 2: Open Stripe's checkout interface for net balance
+      // Case 2: Open Stripe's checkout interface for net balance (keep isConnectingStripe true during redirect)
       if (data.data?.checkoutUrl) {
         sessionStorage.setItem('hx_stripe_pending', 'true');
         window.location.href = data.data.checkoutUrl;
@@ -868,6 +879,7 @@ export default function CheckoutPage() {
         throw new Error('Checkout session generated without a valid redirect URL.');
       }
     } catch (err) {
+      setIsConnectingStripe(false);
       console.error('Checkout creation error:', err);
       const errMsg = err.message || 'Payment clearance failed. Please try again.';
       const isValidationError = err.status >= 400 && err.status < 500 && err.status !== 402;
@@ -2659,7 +2671,7 @@ export default function CheckoutPage() {
                     type="button"
                     variant="outline"
                     onClick={() => dispatch(setReviewModalOpen(false))}
-                    disabled={ui.isSubmitting}
+                    disabled={ui.isSubmitting || isConnectingStripe}
                     className="text-xs font-semibold"
                   >
                     Edit Details
@@ -2670,13 +2682,13 @@ export default function CheckoutPage() {
                     id="completePaymentBtn"
                     variant="default"
                     onClick={handleCompletePayment}
-                    disabled={ui.isSubmitting}
+                    disabled={ui.isSubmitting || isConnectingStripe}
                     className="text-xs font-bold bg-[#0066FF] hover:bg-[#0052CC] dark:bg-[#3B82F6] dark:hover:bg-[#2563EB] text-white"
                   >
-                    {ui.isSubmitting ? (
+                    {ui.isSubmitting || isConnectingStripe ? (
                       <>
                         <span className="inline-block w-4 h-4 border-2 border-white border-t-transparent rounded-full animate-spin"></span>
-                        <span>{netPayable === 0 ? 'Confirming with Wallet...' : 'Opening Stripe Gateway...'}</span>
+                        <span>{netPayable === 0 ? 'Confirming with Wallet...' : 'Connecting to Stripe...'}</span>
                       </>
                     ) : (
                       <>

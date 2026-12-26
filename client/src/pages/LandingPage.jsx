@@ -1,4 +1,4 @@
-import React, { useState, useRef, useEffect } from 'react';
+import React, { useState, useRef, useEffect, useCallback } from 'react';
 import { useNavigate, useLocation, Link } from 'react-router-dom';
 import {
   PlaneTakeoff,
@@ -177,6 +177,8 @@ export default function LandingPage() {
   const [paxCounts, setPaxCounts] = useState({ adults: 1, children: 0, infants: 0 });
   const [isPaxOpen, setIsPaxOpen] = useState(false);
   const [airportList, setAirportList] = useState([]);
+  const [airportsLoading, setAirportsLoading] = useState(false);
+  const [airportsError, setAirportsError] = useState('');
   const [airportSelector, setAirportSelector] = useState(null); // 'origin' | 'destination' | null
   const [airportFilter, setAirportFilter] = useState('');
   const [isScrolled, setIsScrolled] = useState(false);
@@ -339,14 +341,48 @@ export default function LandingPage() {
     return () => window.removeEventListener('scroll', handleScroll);
   }, []);
 
-  useEffect(() => {
-    fetch(USER_ENDPOINTS.AIRPORTS)
-      .then((res) => res.json())
-      .then((data) => {
-        if (Array.isArray(data)) setAirportList(data);
-      })
-      .catch((err) => console.error('Failed to load operational airports:', err));
+  const fetchAirports = useCallback(async () => {
+    setAirportsLoading(true);
+    setAirportsError('');
+    try {
+      const res = await fetch(USER_ENDPOINTS.AIRPORTS);
+      if (!res.ok) {
+        throw new Error(`HTTP ${res.status}`);
+      }
+      const data = await res.json();
+      if (Array.isArray(data) && data.length > 0) {
+        setAirportList(data);
+        return;
+      }
+      throw new Error('Empty airport list');
+    } catch (err) {
+      console.error('Failed to load operational airports:', err);
+      setAirportsError('Unable to reach live airport directory. Showing major hubs.');
+      setAirportList((prev) =>
+        prev.length > 0
+          ? prev
+          : Object.entries(AIRPORT_DIRECTORY).map(([code, info]) => ({
+              airportCode: code,
+              cityName: info.city,
+              stateOrUt: 'India',
+              isAccessible: true
+            }))
+      );
+    } finally {
+      setAirportsLoading(false);
+    }
   }, []);
+
+  useEffect(() => {
+    fetchAirports();
+  }, [fetchAirports]);
+
+  // Retry live airport fetch whenever Departure or Arrival modal opens without live data (One-Way & Round-Trip)
+  useEffect(() => {
+    if (airportSelector && airportList.length === 0 && !airportsLoading) {
+      fetchAirports();
+    }
+  }, [airportSelector, airportList.length, airportsLoading, fetchAirports]);
 
   const airportDirectory = airportList.reduce(
     (acc, a) => {
@@ -1512,8 +1548,27 @@ export default function LandingPage() {
             />
           </div>
 
+          {airportsError && (
+            <div className="mb-2 flex items-center justify-between gap-2 rounded-lg border border-amber-500/30 bg-amber-500/10 px-3 py-2 text-xs text-amber-800 dark:text-amber-300">
+              <span>{airportsError}</span>
+              <button
+                type="button"
+                onClick={fetchAirports}
+                disabled={airportsLoading}
+                className="font-bold text-[#0066FF] dark:text-[#3B82F6] hover:underline shrink-0 cursor-pointer disabled:opacity-50"
+              >
+                Retry
+              </button>
+            </div>
+          )}
+
           <div className="max-h-80 overflow-y-auto divide-y divide-border pr-1">
-            {filteredAirports.length === 0 ? (
+            {airportsLoading && filteredAirports.length === 0 ? (
+              <div className="text-center py-8 text-sm text-muted-foreground flex flex-col items-center gap-2">
+                <span className="inline-block w-5 h-5 border-2 border-[#0066FF] dark:border-[#3B82F6] border-t-transparent rounded-full animate-spin" />
+                <span>Loading operational airports...</span>
+              </div>
+            ) : filteredAirports.length === 0 ? (
               <div className="text-center py-8 text-sm text-muted-foreground">
                 No operational airports matching &quot;{airportFilter}&quot;
               </div>
