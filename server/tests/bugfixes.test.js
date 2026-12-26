@@ -978,5 +978,37 @@ describe('✅ Horizon-X QA Verification & Regression Test Suite', () => {
       expect(checkoutFile).toContain('w-full min-h-[58px] px-3.5 py-2.5 rounded-xl border border-[#0066FF]/30 bg-[#0066FF]/10 flex flex-col sm:flex-row sm:items-center sm:justify-between gap-2');
       expect(checkoutFile).toContain('hover:underline cursor-pointer whitespace-nowrap');
     });
+
+    it('rejects resetting admin password to the same current password', async () => {
+      const env = require('../config/env');
+      const res = await request(app)
+        .post('/api/admin/reset-password')
+        .send({
+          email: env.ADMIN_USERNAME,
+          otp: env.MOCK_OTP,
+          newPassword: env.ADMIN_PASSWORD
+        });
+
+      expect(res.statusCode).toBe(400);
+      expect(res.body.error).toMatch(/cannot be the same/i);
+    });
+
+    it('includes AdminLogin Please Wait + eye toggle, LandingPage airport retry/fallback, and Checkout Connecting to Stripe state', () => {
+      const adminLoginFile = fs.readFileSync(path.join(__dirname, '../../client/src/pages/admin/AdminLogin.jsx'), 'utf8');
+      const landingFile = fs.readFileSync(path.join(__dirname, '../../client/src/pages/LandingPage.jsx'), 'utf8');
+      const checkoutFile = fs.readFileSync(path.join(__dirname, '../../client/src/pages/CheckoutPage.jsx'), 'utf8');
+
+      expect(adminLoginFile).toContain('Please Wait...');
+      expect(adminLoginFile).toContain('showPassword');
+      expect(adminLoginFile).toContain('EyeOff');
+
+      expect(landingFile).toContain('fetchAirports');
+      expect(landingFile).toContain('airportsLoading');
+      expect(landingFile).toContain('Retry');
+      expect(landingFile).toContain('Loading operational airports...');
+
+      expect(checkoutFile).toContain('isConnectingStripe');
+      expect(checkoutFile).toContain('Connecting to Stripe...');
+    });
   });
 });
