@@ -272,6 +272,7 @@ async function createCheckout(req, res) {
         flightNumber: flightRecord.flightNumber,
         airlineCode: flightRecord.airlineCode,
         airlineName: flightRecord.airlineData?.name || airlineProvider || flightRecord.airlineCode,
+        aircraft: legInput.aircraft || legInput.aircraftType || flightRecord.aircraftType || null,
         originAirportCode: flightRecord.originAirportCode,
         originCity: flightRecord.originData?.cityName || flightRecord.originAirportCode,
         originTerminal: legInput.originTerminal || resolveTerminalByAirportAndCarrier(flightRecord.originAirportCode, flightRecord.airlineCode),

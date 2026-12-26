@@ -66,13 +66,16 @@ function formatItinerary(legs, paxCounts) {
     id: uniqueId,
     flightNumber: flightNumJoined,
     isDirect,
+    stops: legs.length - 1,
     totalDuration,
     departureTime: departure,
     arrivalTime: arrival,
-    layovers: isDirect ? [] : [{
-      airport: legs[0].destinationAirportCode,
-      duration: calculateDurationMinutes(legs[0].scheduledArrival, legs[1]?.scheduledDeparture)
-    }],
+    layovers: isDirect
+      ? []
+      : legs.slice(0, -1).map((leg, idx) => ({
+          airport: leg.destinationAirportCode,
+          duration: calculateDurationMinutes(leg.scheduledArrival, legs[idx + 1]?.scheduledDeparture)
+        })),
     segments: legs.map(leg => {
       const fare = leg?.fares?.[0] || {};
       const airlineName = leg?.airlineData?.name || leg?.Airline?.name || leg?.airlineCode || 'Horizon-X Fleet';

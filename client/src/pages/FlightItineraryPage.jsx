@@ -39,6 +39,7 @@ import {
 } from 'lucide-react';
 import { setJourneyDetails } from '../store/bookingSlice';
 import ThemeToggle from '../components/ThemeToggle';
+import UserProfileMenuButton from '../components/UserProfileMenuButton';
 import AirlineLogo from '../components/AirlineLogo';
 import { USER_ENDPOINTS } from '../services/api';
 import {
@@ -463,6 +464,7 @@ export default function FlightItineraryPage() {
     try {
       sessionStorage.setItem('hx_journey_details', JSON.stringify(journeyPayload));
       sessionStorage.setItem('hx_selected_flight', JSON.stringify(flight));
+      sessionStorage.setItem('hx_itinerary_return_url', `${window.location.pathname}${window.location.search}`);
     } catch (e) {
       console.warn('Session storage write error:', e);
     }
@@ -537,10 +539,18 @@ export default function FlightItineraryPage() {
   const depDateInputRef = useRef(null);
   const retDateInputRef = useRef(null);
 
+  // Redirect direct /flights visits with no search params back to Home search page (/)
+  const hasSearchParams = Boolean(searchParams.get('origin') && searchParams.get('destination'));
+  useEffect(() => {
+    if (!hasSearchParams) {
+      navigate('/', { replace: true });
+    }
+  }, [hasSearchParams, navigate]);
+
   // Search Engine Parameters
   const [tripType, setTripType] = useState(() => searchParams.get('tripType') || 'ONEWAY');
-  const [origin, setOrigin] = useState(() => searchParams.get('origin') || 'DEL');
-  const [destination, setDestination] = useState(() => searchParams.get('destination') || 'BLR');
+  const [origin, setOrigin] = useState(() => searchParams.get('origin') || '');
+  const [destination, setDestination] = useState(() => searchParams.get('destination') || '');
   const [departureDate, setDepartureDate] = useState(() => {
     const today = getTodayStr();
     const max = getMaxDateStr();
@@ -697,9 +707,12 @@ export default function FlightItineraryPage() {
       const durationFormatted = `${hours}h ${mins}m`;
 
       const layovers = flight.layovers || [];
+      const stopAirports = layovers.map((l) => l?.airport).filter(Boolean).join(', ');
       const layoverText = isDirect
         ? 'Non-Stop'
-        : `${layovers.length} Stop${layovers.length > 1 ? 's' : ''} • ${layovers[0]?.airport || 'Transit'} (${Math.floor((layovers[0]?.duration || 80)/60)}h ${(layovers[0]?.duration || 80)%60}m)`;
+        : layovers.length === 1
+        ? `1 Stop • ${layovers[0]?.airport || 'Transit'} (${Math.floor((layovers[0]?.duration || 80) / 60)}h ${(layovers[0]?.duration || 80) % 60}m)`
+        : `${layovers.length} Stops • ${stopAirports || 'Transit'}`;
 
       let totalFare = Number(flight.pricing?.totalFare || 0);
       if (!totalFare || totalFare < 500) {
@@ -1280,13 +1293,8 @@ export default function FlightItineraryPage() {
                   <Ticket className="w-4 h-4 text-[#0066FF] dark:text-[#3B82F6]" />
                   <span className="hidden sm:inline">My Bookings</span>
                 </Link>
-                <div className="flex items-center gap-2 pl-1 border-l border-border">
-                  <div className="w-8 h-8 rounded-full bg-[#0066FF]/10 dark:bg-[#3B82F6]/20 text-[#0066FF] dark:text-[#3B82F6] flex items-center justify-center text-xs font-bold border border-[#0066FF]/20">
-                    {user.firstName ? user.firstName.charAt(0).toUpperCase() : 'U'}
-                  </div>
-                  <span className="text-xs font-semibold text-foreground hidden sm:inline max-w-[100px] truncate">
-                    {user.firstName || 'Traveler'}
-                  </span>
+                <div className="flex items-center gap-1 pl-1 border-l border-border">
+                  <UserProfileMenuButton user={user} onUserUpdated={setUser} />
                   <button
                     type="button"
                     onClick={handleSignOut}
@@ -2494,18 +2502,41 @@ export default function FlightItineraryPage() {
                       <div className="mt-4 pt-4 border-t border-dashed border-border bg-secondary/50 rounded-xl p-4 animate-fadeIn">
                         <div className="grid grid-cols-1 md:grid-cols-3 gap-5">
 
-                          {/* Segment Legs, Layovers & Terminal Info */}
+                          {/* Segment Legs, Layovers, Carriers & Terminal Info */}
                           <div>
-                            <h5 className="text-xs font-bold text-foreground uppercase tracking-wider mb-2">
-                              Routing, Layovers &amp; Terminals
-                            </h5>
+                            <div className="flex items-center justify-between gap-2 mb-2">
+                              <h5 className="text-xs font-bold text-foreground uppercase tracking-wider">
+                                Aircraft, Routing &amp; Layovers
+                              </h5>
+                              {!flight.isDirect && (() => {
+                                const uniqueCarriers = [...new Set((flight.segments || []).map((s) => s.airline?.name || s.airline?.code).filter(Boolean))];
+                                return (
+                                  <span className="text-[10px] font-semibold px-2 py-0.5 rounded bg-secondary text-foreground border border-border">
+                                    {uniqueCarriers.length === 1 ? `${uniqueCarriers[0]} throughout` : `${uniqueCarriers.length} Airlines`}
+                                  </span>
+                                );
+                              })()}
+                            </div>
+                            <div className="mb-3 px-2.5 py-2 rounded-lg bg-[#0066FF]/5 dark:bg-[#3B82F6]/10 border border-[#0066FF]/20 text-[11px] flex items-center justify-between">
+                              <span className="font-semibold text-foreground">Total Base Fare</span>
+                              <span className="font-black text-[#0066FF] dark:text-[#60A5FA]">
+                                ₹{Number(flight.pricing?.baseFare || 0).toLocaleString('en-IN')}
+                                <span className="font-normal text-muted-foreground ml-1">
+                                  (+₹{Number(flight.pricing?.tax || 0).toLocaleString('en-IN')} taxes)
+                                </span>
+                              </span>
+                            </div>
                             {flight.segments.map((seg, sIdx) => {
                               const layoverInfo = flight.layovers?.[sIdx];
                               const nextSeg = flight.segments[sIdx + 1];
+                              const carrierLabel = seg.airline?.name || seg.airline?.code || 'Partner Carrier';
                               return (
                                 <div key={sIdx} className="mb-3 last:mb-0 text-xs">
                                   <p className="font-bold text-[#0066FF] dark:text-[#60A5FA]">
-                                    Leg {sIdx + 1}: {seg.origin} → {seg.destination} ({seg.flightNumber}) &bull; {seg.aircraft}
+                                    Leg {sIdx + 1}: {seg.origin} → {seg.destination} &bull; {carrierLabel} ({seg.flightNumber})
+                                  </p>
+                                  <p className="text-foreground/85 font-medium mt-0.5">
+                                    Aircraft: {seg.aircraft || 'Airbus A320'}
                                   </p>
                                   <p className="text-muted-foreground mt-0.5">
                                     Dep: {formatTime(seg.departureTime)} &bull; {seg.originTerminal || 'Terminal 1'} ({seg.originGate || 'Gate TBD'})
@@ -2516,7 +2547,7 @@ export default function FlightItineraryPage() {
 
                                   {nextSeg && (
                                     <div className="mt-2 px-2.5 py-1.5 rounded-lg bg-amber-50 dark:bg-amber-950/40 border border-amber-200 dark:border-amber-800 text-amber-800 dark:text-amber-200 text-[11px] font-semibold">
-                                      Layover at {layoverInfo?.airport || seg.destination} ({airportDirectory[layoverInfo?.airport || seg.destination]?.city || seg.destination}) &bull; {formatDuration(layoverInfo?.duration || 80)} transit
+                                      Layover {sIdx + 1} at {layoverInfo?.airport || seg.destination} ({airportDirectory[layoverInfo?.airport || seg.destination]?.city || seg.destination}) &bull; {formatDuration(layoverInfo?.duration || 80)} transit
                                     </div>
                                   )}
                                 </div>

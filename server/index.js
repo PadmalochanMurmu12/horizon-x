@@ -127,6 +127,78 @@ app.post(
   checkoutController.handleStripeWebhook
 );
 
+// Raw binary avatar upload (MUST be mounted before express.json() to preserve exact binary BLOB bytes)
+const ALLOWED_AVATAR_MIMES = new Set(['image/jpeg', 'image/png', 'image/webp']);
+const MAX_AVATAR_BYTES = 2 * 1024 * 1024; // 2 MB strict max
+
+const detectImageMime = (buf) => {
+  if (!Buffer.isBuffer(buf) || buf.length < 12) return null;
+  // JPEG: FF D8 FF
+  if (buf[0] === 0xff && buf[1] === 0xd8 && buf[2] === 0xff) return 'image/jpeg';
+  // PNG: 89 50 4E 47 0D 0A 1A 0A
+  if (buf[0] === 0x89 && buf[1] === 0x50 && buf[2] === 0x4e && buf[3] === 0x47) return 'image/png';
+  // WEBP: RIFF....WEBP
+  if (buf.subarray(0, 4).toString('ascii') === 'RIFF' && buf.subarray(8, 12).toString('ascii') === 'WEBP') return 'image/webp';
+  return null;
+};
+
+app.put(
+  '/api/users/profile/avatar',
+  authMiddleware,
+  express.raw({ type: ['image/jpeg', 'image/png', 'image/webp'], limit: '2mb' }),
+  async (req, res) => {
+    try {
+      const contentType = String(req.headers['content-type'] || '').split(';')[0].trim().toLowerCase();
+      if (!ALLOWED_AVATAR_MIMES.has(contentType)) {
+        return res.status(400).json({ error: 'Only JPG, JPEG, PNG, and WEBP images are allowed.' });
+      }
+      if (!Buffer.isBuffer(req.body) || req.body.length === 0) {
+        return res.status(400).json({ error: 'Image file payload is empty.' });
+      }
+      if (req.body.length > MAX_AVATAR_BYTES) {
+        return res.status(413).json({ error: 'Avatar image must not exceed 2 MB.' });
+      }
+      const detectedMime = detectImageMime(req.body);
+      if (!detectedMime || !ALLOWED_AVATAR_MIMES.has(detectedMime)) {
+        return res.status(400).json({ error: 'Invalid image binary content. Upload a valid JPG, PNG, or WEBP file.' });
+      }
+
+      const user = await User.findByPk(req.user.userId);
+      if (!user) return res.status(404).json({ error: 'Passenger profile not found.' });
+
+      user.avatar = req.body;
+      user.avatarMime = detectedMime;
+      await user.save();
+
+      return res.status(200).json({
+        success: true,
+        message: 'Profile photo updated successfully.',
+        data: {
+          hasAvatar: true,
+          avatarMime: detectedMime,
+          avatarUrl: `/api/users/${user.id}/avatar?v=${Date.now()}`
+        }
+      });
+    } catch (error) {
+      console.error('Avatar upload error:', error.message);
+      return res.status(500).json({ error: 'Unable to save profile photo.' });
+    }
+  }
+);
+
+app.delete('/api/users/profile/avatar', authMiddleware, async (req, res) => {
+  try {
+    const user = await User.findByPk(req.user.userId);
+    if (!user) return res.status(404).json({ error: 'Passenger profile not found.' });
+    user.avatar = null;
+    user.avatarMime = null;
+    await user.save();
+    return res.status(200).json({ success: true, message: 'Profile photo removed.' });
+  } catch {
+    return res.status(500).json({ error: 'Unable to remove profile photo.' });
+  }
+});
+
 // Payload limit for JSON routes
 app.use(express.json({ limit: '10mb' }));
 
@@ -135,7 +207,7 @@ app.use(noCache);
 
 // Defensive Request Guard Middleware
 app.use((req, res, next) => {
-  if (req.path.includes('/complete') || req.path.includes('/webhook')) {
+  if (req.path.includes('/complete') || req.path.includes('/webhook') || req.path.includes('/avatar')) {
     return next();
   }
   if (
@@ -785,7 +857,7 @@ app.post('/api/auth/login', async (req, res) => {
     const user = await User.findOne({
       where: { [Op.or]: [{ email: identifier }, { phone: identifier }] }
     });
-    if (!user || !(await bcrypt.compare(password, user.password))) {
+    if (!user || !user.password || !(await bcrypt.compare(password, user.password))) {
       return res.status(401).json({
         error: 'Boarding authorization denied: Invalid credentials. Please verify your registered email/phone and password.'
       });
@@ -1079,18 +1151,18 @@ app.post('/api/auth/otp-login', async (req, res) => {
     }
 
     if (!user) {
-      const defaultPassword = await bcrypt.hash(DEFAULT_PASSENGER_PASSWORD, 10);
       const safeEmail = targetEmail || `pax_${targetPhone || Date.now()}@horizonx.com`;
       const safePhone = targetPhone || `98${Math.floor(10000000 + Math.random() * 90000000)}`;
       const safeFirstName = firstName || (targetEmail ? targetEmail.split('@')[0] : 'Passenger');
       const safeLastName = lastName || 'Traveler';
 
+      // End-user OTP accounts store password as NULL (Admin password remains hashed separately)
       user = await User.create({
         firstName: safeFirstName,
         lastName: safeLastName,
         email: safeEmail,
         phone: safePhone,
-        password: defaultPassword,
+        password: null,
         gender: 'UNSPECIFIED',
         dob: '1995-01-01',
         nationality: 'India',
@@ -1126,6 +1198,7 @@ app.post('/api/auth/otp-login', async (req, res) => {
     }
 
     const token = jwt.sign({ userId: user.id, role: 'user' }, JWT_SECRET, { expiresIn: '7d' });
+    const hasAvatar = Boolean(user.avatar && user.avatar.length > 0);
     return res.status(200).json({
       message: 'Onboarding complete! You are signed in. Please complete your booking.',
       token: `Bearer ${token}`,
@@ -1135,6 +1208,11 @@ app.post('/api/auth/otp-login', async (req, res) => {
         lastName: user.lastName,
         email: user.email,
         phone: user.phone,
+        gender: user.gender,
+        dob: user.dob,
+        nationality: user.nationality,
+        hasAvatar,
+        avatarUrl: hasAvatar ? `/api/users/${user.id}/avatar?v=${Date.now()}` : null,
         walletBalance: Number(user.walletBalance || 0)
       }
     });
@@ -1159,13 +1237,44 @@ app.post('/api/auth/otp-login', async (req, res) => {
  *       404:
  *         description: Profile not found
  */
+app.get('/api/users/:id/avatar', async (req, res) => {
+  try {
+    const user = await User.findByPk(req.params.id, {
+      attributes: ['id', 'avatar', 'avatarMime']
+    });
+    if (!user || !user.avatar || user.avatar.length === 0) {
+      return res.status(404).json({ error: 'Avatar not found.' });
+    }
+    const buf = Buffer.isBuffer(user.avatar) ? user.avatar : Buffer.from(user.avatar);
+    const mime = user.avatarMime || detectImageMime(buf) || 'image/png';
+    res.setHeader('Content-Type', mime);
+    res.setHeader('Content-Length', buf.length);
+    res.setHeader('Cache-Control', 'no-store');
+    res.setHeader('X-Content-Type-Options', 'nosniff');
+    return res.status(200).send(buf);
+  } catch {
+    return res.status(500).json({ error: 'Unable to load profile photo.' });
+  }
+});
+
 app.get('/api/users/profile', authMiddleware, async (req, res) => {
   try {
     const user = await User.findByPk(req.user.userId, {
-      attributes: { exclude: ['password'] }
+      attributes: { exclude: ['password', 'avatar'] }
     });
     if (!user) return res.status(404).json({ error: 'Passenger profile not found in flight manifest.' });
-    res.json(user);
+
+    const avatarRow = await User.findByPk(req.user.userId, {
+      attributes: ['id', 'avatarMime', [sequelize.fn('LENGTH', sequelize.col('avatar')), 'avatarSize']]
+    });
+    const hasAvatar = Number(avatarRow?.get('avatarSize') || 0) > 0;
+    const json = user.toJSON();
+    res.json({
+      ...json,
+      hasAvatar,
+      avatarMime: avatarRow?.avatarMime || null,
+      avatarUrl: hasAvatar ? `/api/users/${user.id}/avatar?v=${new Date(user.updatedAt || Date.now()).getTime()}` : null
+    });
   } catch (error) {
     res.status(500).json({ error: 'Encountered unexpected turbulence while loading your passenger profile.' });
   }
@@ -1243,31 +1352,89 @@ app.get('/api/users/wallet', authMiddleware, async (req, res) => {
 app.put('/api/users/profile', authMiddleware, async (req, res) => {
   try {
     const {
-      firstName, lastName, email, phone,
+      firstName, lastName, email, phone, otp,
       oldPassword, newPassword, confirmNewPassword,
-      gender, dob, nationality, avatar
+      gender, dob, nationality
     } = req.body;
 
     const user = await User.findByPk(req.user.userId);
     if (!user) return res.status(404).json({ error: 'Passenger profile not found in flight manifest.' });
 
-    if (email && email !== user.email) {
-      const duplicate = await User.findOne({ where: { email } });
-      if (duplicate) return res.status(409).json({ error: 'Passenger manifest conflict: That email address is already allocated to another passenger.' });
-      user.email = email;
-    }
-    if (phone && phone !== user.phone) {
-      const duplicate = await User.findOne({ where: { phone } });
-      if (duplicate) return res.status(409).json({ error: 'Passenger manifest conflict: That phone number is already allocated to another passenger.' });
-      user.phone = phone;
+    // Validate mandatory First Name: alphabets only, max 15 chars
+    if (firstName !== undefined) {
+      const cleanFirst = String(firstName || '').trim();
+      if (!cleanFirst || !/^[A-Za-z]{1,15}$/.test(cleanFirst)) {
+        return res.status(400).json({ error: 'First name is required and must contain only alphabets (max 15 characters).' });
+      }
+      user.firstName = cleanFirst;
     }
 
-    if (firstName)   user.firstName   = firstName;
-    if (lastName)    user.lastName    = lastName;
-    if (gender)      user.gender      = gender;
-    if (dob)         user.dob         = dob;
-    if (nationality) user.nationality = nationality;
-    if (avatar)      user.avatar      = avatar;
+    if (lastName !== undefined) {
+      user.lastName = String(lastName || '').trim();
+    }
+
+    // Validate mandatory DOB
+    if (dob !== undefined) {
+      const cleanDob = String(dob || '').trim();
+      if (!cleanDob || !/^\d{4}-\d{2}-\d{2}$/.test(cleanDob) || isNaN(new Date(cleanDob).getTime()) || new Date(cleanDob) > new Date()) {
+        return res.status(400).json({ error: 'Please provide a valid date of birth.' });
+      }
+      user.dob = cleanDob;
+    }
+
+    // Validate mandatory Nationality
+    if (nationality !== undefined) {
+      const cleanNat = String(nationality || '').trim();
+      if (!cleanNat) {
+        return res.status(400).json({ error: 'Nationality is required.' });
+      }
+      user.nationality = cleanNat;
+    }
+
+    if (gender !== undefined && String(gender || '').trim()) {
+      user.gender = String(gender).trim();
+    }
+
+    // Email / Phone changes require standard format + OTP verification
+    const normalizedEmail = email !== undefined ? String(email || '').trim().toLowerCase() : user.email;
+    const normalizedPhone = phone !== undefined ? String(phone || '').trim().replace(/[\s-]/g, '') : user.phone;
+
+    if (!normalizedEmail && !normalizedPhone) {
+      return res.status(400).json({ error: 'Email or phone number is required.' });
+    }
+
+    const emailChanged = email !== undefined && normalizedEmail !== String(user.email || '').toLowerCase();
+    const phoneChanged = phone !== undefined && normalizedPhone !== String(user.phone || '').replace(/[\s-]/g, '');
+
+    if (emailChanged) {
+      if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(normalizedEmail)) {
+        return res.status(400).json({ error: 'Please enter a valid email address.' });
+      }
+    }
+    if (phoneChanged) {
+      if (!/^\+?\d{7,15}$/.test(normalizedPhone)) {
+        return res.status(400).json({ error: 'Please enter a valid phone number (7 to 15 digits).' });
+      }
+    }
+
+    if (emailChanged || phoneChanged) {
+      if (!otp || String(otp).trim() !== String(MOCK_OTP).trim()) {
+        return res.status(401).json({
+          error: 'Valid 4-digit OTP verification is required to update your email or phone number.'
+        });
+      }
+    }
+
+    if (emailChanged) {
+      const duplicate = await User.findOne({ where: { email: normalizedEmail } });
+      if (duplicate) return res.status(409).json({ error: 'Passenger manifest conflict: That email address is already allocated to another passenger.' });
+      user.email = normalizedEmail;
+    }
+    if (phoneChanged) {
+      const duplicate = await User.findOne({ where: { phone: normalizedPhone } });
+      if (duplicate) return res.status(409).json({ error: 'Passenger manifest conflict: That phone number is already allocated to another passenger.' });
+      user.phone = normalizedPhone;
+    }
 
     if (newPassword) {
       if (!oldPassword || !confirmNewPassword) {
@@ -1278,15 +1445,31 @@ app.put('/api/users/profile', authMiddleware, async (req, res) => {
       if (newPassword !== confirmNewPassword) {
         return res.status(400).json({ error: 'Password confirmation mismatch: New password entries do not match.' });
       }
-      const isMatch = await bcrypt.compare(oldPassword, user.password);
-      if (!isMatch) {
+      if (!user.password || !(await bcrypt.compare(oldPassword, user.password))) {
         return res.status(401).json({ error: 'Security verification failed: Current password does not match our flight records.' });
       }
       user.password = await bcrypt.hash(newPassword, 10);
     }
 
     await user.save();
-    res.status(200).json({ message: 'Passenger profile details updated successfully.' });
+    const hasAvatar = Boolean(user.avatar && user.avatar.length > 0);
+    res.status(200).json({
+      success: true,
+      message: 'Passenger profile details updated successfully.',
+      user: {
+        id: user.id,
+        firstName: user.firstName,
+        lastName: user.lastName,
+        email: user.email,
+        phone: user.phone,
+        gender: user.gender,
+        dob: user.dob,
+        nationality: user.nationality,
+        hasAvatar,
+        avatarUrl: hasAvatar ? `/api/users/${user.id}/avatar?v=${Date.now()}` : null,
+        walletBalance: Number(user.walletBalance || 0)
+      }
+    });
   } catch (error) {
     res.status(500).json({ error: 'Encountered unexpected turbulence while updating your passenger profile.' });
   }

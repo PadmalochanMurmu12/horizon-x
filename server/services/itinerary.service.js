@@ -124,7 +124,7 @@ const getLayoverFlights = async ({ origin, destination, travelDate, cabinClass, 
     include: [airlineInclude, fareInclude(cabinClass, requiredSeats)]
   });
 
-  // ── Step 3: In-memory pairing with MCT constraints ──
+  // ── Step 3: In-memory pairing with MCT constraints (1-stop) ──
   const connectingItineraries = [];
 
   for (const leg1 of outboundLegs) {
@@ -143,7 +143,79 @@ const getLayoverFlights = async ({ origin, destination, travelDate, cabinClass, 
     }
   }
 
-  return connectingItineraries;
+  // ── Step 4: 2-stop connecting itineraries ([leg1, leg2, leg3]) ──
+  const MAX_TWO_STOP_RESULTS = 20;
+  const twoStopItineraries = [];
+
+  if (layoverAirports.length > 0) {
+    const midLegs = await Flight.findAll({
+      where: {
+        originAirportCode: { [Op.in]: layoverAirports },
+        destinationAirportCode: { [Op.notIn]: [origin, destination] },
+        status: 'SCHEDULED',
+        scheduledDeparture: {
+          [Op.gte]: departureWindowStart,
+          [Op.lte]: batchWindowEnd
+        }
+      },
+      include: [airlineInclude, fareInclude(cabinClass, requiredSeats)],
+      limit: 120
+    });
+
+    const secondLayoverAirports = [...new Set(midLegs.map(l => l.destinationAirportCode))];
+    if (secondLayoverAirports.length > 0) {
+      const thirdWindowEnd = new Date(batchWindowEnd.getTime() + MAX_CONNECTING_TIME_MS);
+      const finalLegs = await Flight.findAll({
+        where: {
+          originAirportCode: { [Op.in]: secondLayoverAirports },
+          destinationAirportCode: destination,
+          status: 'SCHEDULED',
+          scheduledDeparture: {
+            [Op.gte]: departureWindowStart,
+            [Op.lte]: thirdWindowEnd
+          }
+        },
+        include: [airlineInclude, fareInclude(cabinClass, requiredSeats)],
+        limit: 120
+      });
+
+      const midByOrigin = new Map();
+      for (const m of midLegs) {
+        const list = midByOrigin.get(m.originAirportCode) || [];
+        list.push(m);
+        midByOrigin.set(m.originAirportCode, list);
+      }
+      const finalByOrigin = new Map();
+      for (const f of finalLegs) {
+        const list = finalByOrigin.get(f.originAirportCode) || [];
+        list.push(f);
+        finalByOrigin.set(f.originAirportCode, list);
+      }
+
+      outer:
+      for (const leg1 of outboundLegs) {
+        const leg1Arr = new Date(leg1.scheduledArrival).getTime();
+        const midCandidates = midByOrigin.get(leg1.destinationAirportCode) || [];
+        for (const leg2 of midCandidates) {
+          if (leg2.destinationAirportCode === origin || leg2.destinationAirportCode === leg1.destinationAirportCode) continue;
+          const leg2Dep = new Date(leg2.scheduledDeparture).getTime();
+          if (leg2Dep < leg1Arr + MIN_CONNECTING_TIME_MS || leg2Dep > leg1Arr + MAX_CONNECTING_TIME_MS) continue;
+
+          const leg2Arr = new Date(leg2.scheduledArrival).getTime();
+          const finalCandidates = finalByOrigin.get(leg2.destinationAirportCode) || [];
+          for (const leg3 of finalCandidates) {
+            const leg3Dep = new Date(leg3.scheduledDeparture).getTime();
+            if (leg3Dep < leg2Arr + MIN_CONNECTING_TIME_MS || leg3Dep > leg2Arr + MAX_CONNECTING_TIME_MS) continue;
+
+            twoStopItineraries.push([leg1, leg2, leg3]);
+            if (twoStopItineraries.length >= MAX_TWO_STOP_RESULTS) break outer;
+          }
+        }
+      }
+    }
+  }
+
+  return [...connectingItineraries, ...twoStopItineraries];
 };
 
 module.exports = {

@@ -28,7 +28,8 @@ const User = sequelize.define('User', {
   },
   password: {
     type: DataTypes.STRING,
-    allowNull: false
+    allowNull: true,
+    defaultValue: null
   },
   gender: {
     type: DataTypes.STRING,
@@ -43,7 +44,11 @@ const User = sequelize.define('User', {
     allowNull: false
   },
   avatar: {
-    type: DataTypes.TEXT,
+    type: DataTypes.BLOB,
+    allowNull: true
+  },
+  avatarMime: {
+    type: DataTypes.STRING,
     allowNull: true
   },
   // Passenger Wallet for Horizon-X Club members (refund storage)

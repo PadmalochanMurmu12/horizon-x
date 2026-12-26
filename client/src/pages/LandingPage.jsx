@@ -25,6 +25,7 @@ import {
 } from 'lucide-react';
 import { USER_ENDPOINTS } from '../services/api';
 import ThemeToggle from '../components/ThemeToggle';
+import UserProfileMenuButton from '../components/UserProfileMenuButton';
 import AirlineLogo from '../components/AirlineLogo';
 import {
   Card,
@@ -636,13 +637,8 @@ export default function LandingPage() {
                   <Ticket className="w-4 h-4 text-[#0066FF] dark:text-[#3B82F6]" />
                   <span>My Bookings</span>
                 </Link>
-                <div className="flex items-center gap-2 pl-1 border-l border-border">
-                  <div className="w-8 h-8 rounded-full bg-[#0066FF]/10 dark:bg-[#3B82F6]/20 text-[#0066FF] dark:text-[#3B82F6] flex items-center justify-center text-xs font-bold border border-[#0066FF]/20">
-                    {user.firstName ? user.firstName.charAt(0).toUpperCase() : 'U'}
-                  </div>
-                  <span className="text-xs font-semibold text-foreground hidden sm:inline max-w-[100px] truncate">
-                    {user.firstName || 'Traveler'}
-                  </span>
+                <div className="flex items-center gap-1 pl-1 border-l border-border">
+                  <UserProfileMenuButton user={user} onUserUpdated={setUser} />
                   <button
                     type="button"
                     onClick={handleSignOut}

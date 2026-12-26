@@ -28,6 +28,7 @@ import { resetBooking } from '../store/bookingSlice';
 import { USER_ENDPOINTS } from '../services/api';
 import { Button, Badge, Card, Input } from '../components/ui';
 import ThemeToggle from '../components/ThemeToggle';
+import UserProfileMenuButton from '../components/UserProfileMenuButton';
 import {
   downloadTicketPdf,
   downloadBoardingPassPdf,
@@ -570,7 +571,7 @@ export default function MyBookingsPage({ defaultTab = 'ALL' }) {
               <span>Horizon-X</span>
             </Link>
             <nav className="hidden md:flex items-center gap-6 text-[15px]">
-              <Link to="/flights" className="text-muted-foreground hover:text-[#0066FF] dark:hover:text-[#3B82F6] font-medium transition-colors">Flights</Link>
+              <Link to="/" className="text-muted-foreground hover:text-[#0066FF] dark:hover:text-[#3B82F6] font-medium transition-colors">Flights</Link>
               <span className="text-[#0066FF] dark:text-[#3B82F6] font-bold border-b-2 border-[#0066FF] dark:border-[#3B82F6] pb-1">My Bookings</span>
               <Link to="/#offers" className="text-muted-foreground hover:text-[#0066FF] dark:hover:text-[#3B82F6] font-medium transition-colors">Offers</Link>
               <Link to="/#deals" className="text-muted-foreground hover:text-[#0066FF] dark:hover:text-[#3B82F6] font-medium transition-colors">Deals</Link>
@@ -600,13 +601,8 @@ export default function MyBookingsPage({ defaultTab = 'ALL' }) {
                     <span>Wallet: ₹{Number(walletBalance ?? user?.walletBalance ?? 0).toLocaleString('en-IN')}</span>
                   </div>
                 )}
-                <div className="flex items-center gap-2 pl-2 border-l border-border">
-                  <div className="w-8 h-8 rounded-full bg-[#0066FF]/10 dark:bg-[#3B82F6]/20 text-[#0066FF] dark:text-[#3B82F6] flex items-center justify-center text-xs font-bold border border-[#0066FF]/20">
-                    {user.firstName ? user.firstName.charAt(0).toUpperCase() : 'U'}
-                  </div>
-                  <span className="text-xs font-semibold text-foreground hidden sm:inline max-w-[100px] truncate">
-                    {user.firstName || 'Traveler'}
-                  </span>
+                <div className="flex items-center gap-1 pl-2 border-l border-border">
+                  <UserProfileMenuButton user={user} onUserUpdated={setUser} />
                   <button
                     type="button"
                     onClick={handleSignOut}
@@ -669,8 +665,8 @@ export default function MyBookingsPage({ defaultTab = 'ALL' }) {
               type="button"
               onClick={() => setActiveTab(tab.id)}
               className={`px-3.5 py-2 rounded-lg text-xs sm:text-sm font-semibold whitespace-nowrap transition-all flex items-center gap-2 cursor-pointer ${activeTab === tab.id
-                  ? 'bg-[#0066FF] dark:bg-[#3B82F6] text-white shadow-xs'
-                  : 'text-muted-foreground hover:bg-secondary hover:text-foreground'
+                ? 'bg-[#0066FF] dark:bg-[#3B82F6] text-white shadow-xs'
+                : 'text-muted-foreground hover:bg-secondary hover:text-foreground'
                 }`}
             >
               {tab.label}
@@ -1706,7 +1702,6 @@ export default function MyBookingsPage({ defaultTab = 'ALL' }) {
             <div className="flex items-center justify-between pb-4 border-b border-border mb-5">
               <div>
                 <h2 className="text-xl font-extrabold text-foreground">Express Web Check-in</h2>
-                <p className="text-xs text-muted-foreground mt-0.5">Cleared for all booked tickets • No 48h limit in sandbox</p>
               </div>
               <button
                 type="button"
@@ -1983,8 +1978,8 @@ export default function MyBookingsPage({ defaultTab = 'ALL' }) {
                           key={b.pnr}
                           onClick={() => setSelectedBookingToCancel(b)}
                           className={`p-3.5 rounded-xl border transition-all cursor-pointer flex items-center justify-between ${isSelected
-                              ? 'border-[#0066FF] dark:border-[#3B82F6] bg-[#0066FF]/10 dark:bg-[#3B82F6]/15 shadow-xs ring-1 ring-[#0066FF]/20 dark:ring-[#3B82F6]/25'
-                              : 'border-border hover:bg-secondary/60'
+                            ? 'border-[#0066FF] dark:border-[#3B82F6] bg-[#0066FF]/10 dark:bg-[#3B82F6]/15 shadow-xs ring-1 ring-[#0066FF]/20 dark:ring-[#3B82F6]/25'
+                            : 'border-border hover:bg-secondary/60'
                             }`}
                         >
                           <div className="flex items-center gap-3">
@@ -2077,8 +2072,8 @@ export default function MyBookingsPage({ defaultTab = 'ALL' }) {
                     <div
                       onClick={() => setRefundMode('WALLET')}
                       className={`p-4 rounded-xl border-2 transition-all cursor-pointer flex flex-col justify-between ${refundMode === 'WALLET'
-                          ? 'border-emerald-600 dark:border-emerald-500 bg-emerald-500/10 shadow-xs'
-                          : 'border-border hover:bg-secondary/50 bg-background/60'
+                        ? 'border-emerald-600 dark:border-emerald-500 bg-emerald-500/10 shadow-xs'
+                        : 'border-border hover:bg-secondary/50 bg-background/60'
                         }`}
                     >
                       <div className="flex items-center justify-between mb-2">
@@ -2102,8 +2097,8 @@ export default function MyBookingsPage({ defaultTab = 'ALL' }) {
                     <div
                       onClick={() => setRefundMode('ORIGINAL_SOURCE')}
                       className={`p-4 rounded-xl border-2 transition-all cursor-pointer flex flex-col justify-between ${refundMode === 'ORIGINAL_SOURCE'
-                          ? 'border-[#0066FF] dark:border-[#3B82F6] bg-[#0066FF]/10 dark:bg-[#3B82F6]/15 shadow-xs'
-                          : 'border-border hover:bg-secondary/50 bg-background/60'
+                        ? 'border-[#0066FF] dark:border-[#3B82F6] bg-[#0066FF]/10 dark:bg-[#3B82F6]/15 shadow-xs'
+                        : 'border-border hover:bg-secondary/50 bg-background/60'
                         }`}
                     >
                       <div className="flex items-center justify-between mb-2">
@@ -2183,8 +2178,8 @@ export default function MyBookingsPage({ defaultTab = 'ALL' }) {
         <div
           role="alert"
           className={`fixed top-20 right-6 z-50 px-5 py-4 rounded-xl shadow-xl flex items-center gap-3 border transition-all max-w-md bg-card ${toast.type === 'error'
-              ? 'border-rose-500/40 text-rose-700 dark:text-rose-300'
-              : 'border-emerald-500/40 text-emerald-700 dark:text-emerald-300'
+            ? 'border-rose-500/40 text-rose-700 dark:text-rose-300'
+            : 'border-emerald-500/40 text-emerald-700 dark:text-emerald-300'
             }`}
         >
           {toast.type === 'error' ? (
