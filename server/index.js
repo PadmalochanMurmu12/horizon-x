@@ -88,11 +88,14 @@ const swaggerOptions = {
 };
 
 const swaggerSpec = swaggerJsdoc(swaggerOptions);
-app.use('/api-docs', swaggerUi.serve, swaggerUi.setup(swaggerSpec));
+if (NODE_ENV !== 'production') {
+  app.use('/api-docs', swaggerUi.serve, swaggerUi.setup(swaggerSpec));
+}
 
 // ==========================================
 // GLOBAL MIDDLEWARE STACK
 // ==========================================
+app.set('trust proxy', 1);
 app.disable('etag');
 app.disable('x-powered-by');
 
@@ -223,11 +226,15 @@ app.get('/api/flights/status', flightStatusController.getPublicFlightStatus);
  *         description: Seeding error details
  */
 app.get('/api/test-seed', async (req, res) => {
+  if (NODE_ENV === 'production') {
+    return res.status(404).json({ error: 'Not found.' });
+  }
   try {
     await seedDatabase();
     res.json({ message: 'Flight schedules and navigational routes synchronized successfully.' });
   } catch (error) {
-    res.status(500).json({ error: error.message });
+    console.error('Manual seed error:', error.message);
+    res.status(500).json({ error: 'Failed to synchronize flight schedules.' });
   }
 });
 
@@ -1379,8 +1386,13 @@ app.use((err, _req, res, _next) => {
 // ==========================================
 // ENGINE BOOTSTRAPPER
 // ==========================================
-if (NODE_ENV !== 'test') {
-  sequelize.sync({ force: false })
+if (NODE_ENV !== 'test' && require.main === module) {
+  const initPragmas = typeof sequelize.configureSqlitePragmas === 'function'
+    ? sequelize.configureSqlitePragmas()
+    : Promise.resolve();
+
+  initPragmas
+    .then(() => sequelize.sync({ force: false }))
     .then(async () => {
       console.log('✅ Aviation database structures synchronised.');
 

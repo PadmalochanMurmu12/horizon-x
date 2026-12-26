@@ -36,6 +36,7 @@ import ConfirmedBookingModal from '../components/ConfirmedBookingModal';
 import DeclinedPaymentModal from '../components/DeclinedPaymentModal';
 import { Button, Badge } from '../components/ui';
 import CountryCodeSelect from '../components/CountryCodeSelect';
+import NationalitySelect from '../components/NationalitySelect';
 import { COUNTRY_CODES as ALL_COUNTRY_CODES } from '../data/countryCodes';
 import { USER_ENDPOINTS } from '../services/api';
 import {
@@ -174,19 +175,6 @@ const OtpDigitRow = ({
     </div>
   );
 };
-
-const NATIONALITIES = [
-  'India',
-  'United States',
-  'United Kingdom',
-  'Canada',
-  'Australia',
-  'Germany',
-  'United Arab Emirates',
-  'Singapore',
-  'France',
-  'Japan'
-];
 
 const MEAL_OPTIONS = [
   'Standard Non-Veg',
@@ -1477,9 +1465,9 @@ export default function CheckoutPage() {
                     </div>
                   </div>
 
-                  <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-12 gap-4">
+                  <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-[minmax(0,1.25fr)_minmax(0,1.15fr)_minmax(0,0.85fr)_minmax(68px,0.55fr)_minmax(150px,1.25fr)] gap-3.5">
                     {/* First Name */}
-                    <div className="lg:col-span-3">
+                    <div className="min-w-0">
                       <label className="block text-xs font-semibold text-foreground mb-1.5" htmlFor={`firstName_${index}`}>
                         First / Given Name <span className="text-red-500">*</span>
                       </label>
@@ -1505,7 +1493,7 @@ export default function CheckoutPage() {
                     </div>
 
                     {/* Last Name (Optional) */}
-                    <div className="lg:col-span-3">
+                    <div className="min-w-0">
                       <label className="block text-xs font-semibold text-foreground mb-1.5" htmlFor={`lastName_${index}`}>
                         Last / Surname <span className="text-muted-foreground font-normal">(Optional)</span>
                       </label>
@@ -1525,7 +1513,7 @@ export default function CheckoutPage() {
                     </div>
 
                     {/* Gender */}
-                    <div className="lg:col-span-2">
+                    <div className="min-w-0">
                       <label className="block text-xs font-semibold text-foreground mb-1.5" htmlFor={`gender_${index}`}>
                         Gender <span className="text-red-500">*</span>
                       </label>
@@ -1554,7 +1542,7 @@ export default function CheckoutPage() {
                     </div>
 
                     {/* Age */}
-                    <div className="lg:col-span-2">
+                    <div className="min-w-0">
                       <label className="block text-xs font-semibold text-foreground mb-1.5" htmlFor={`passengerAge_${index}`}>
                         Age <span className="text-red-500">*</span>
                       </label>
@@ -1582,20 +1570,15 @@ export default function CheckoutPage() {
                     </div>
 
                     {/* Nationality */}
-                    <div className="lg:col-span-2">
+                    <div className="sm:col-span-2 lg:col-span-1 min-w-0">
                       <label className="block text-xs font-semibold text-foreground mb-1.5" htmlFor={`passengerNationality_${index}`}>
                         Nationality <span className="text-red-500">*</span>
                       </label>
-                      <select
+                      <NationalitySelect
                         id={`passengerNationality_${index}`}
-                        value={pax.nationality}
-                        onChange={(e) => dispatch(updatePassenger({ index, field: 'nationality', value: e.target.value }))}
-                        className="w-full rounded-lg border border-border bg-background text-foreground px-3 py-2.5 text-sm transition-all focus:outline-hidden focus:border-[#0066FF] dark:focus:border-[#3B82F6]"
-                      >
-                        {NATIONALITIES.map((nat) => (
-                          <option key={nat} value={nat}>{nat}</option>
-                        ))}
-                      </select>
+                        value={pax.nationality || 'India'}
+                        onChange={(countryName) => dispatch(updatePassenger({ index, field: 'nationality', value: countryName }))}
+                      />
                     </div>
                   </div>
 
@@ -1604,70 +1587,70 @@ export default function CheckoutPage() {
                     <h4 className="text-xs font-bold text-foreground mb-3">
                       Flight Preferences & In-Cabin Services
                     </h4>
-                    <div className="grid grid-cols-1 sm:grid-cols-2 gap-4 items-start">
+                    <div className="grid grid-cols-1 gap-4">
 
                       {/* DEDICATED SEAT SELECTION BUTTON / AUTO-ASSIGN OPTION */}
-                      <div>
+                      <div className="w-full min-w-0">
                         <label className="block text-xs text-muted-foreground mb-1.5">
                           Seat Allocation
                         </label>
 
                         <div className="flex flex-col gap-2">
                           {hasManualSeat ? (
-                            <div className="flex items-center justify-between p-3 rounded-xl border border-emerald-500/30 bg-emerald-500/10">
-                              <div className="flex items-center gap-2.5">
-                                <Armchair className="w-5 h-5 text-emerald-600 dark:text-emerald-400" />
-                                <div>
-                                  <div className="text-xs font-bold text-emerald-800 dark:text-emerald-200">
+                            <div className="w-full min-h-[58px] px-3.5 py-2.5 rounded-xl border border-emerald-500/30 bg-emerald-500/10 flex flex-col sm:flex-row sm:items-center sm:justify-between gap-2">
+                              <div className="flex items-center gap-2.5 min-w-0 flex-1">
+                                <Armchair className="w-5 h-5 text-emerald-600 dark:text-emerald-400 shrink-0" />
+                                <div className="min-w-0">
+                                  <div className="text-xs font-bold text-emerald-800 dark:text-emerald-200 leading-tight">
                                     Seat {pax.seatNo} Selected
                                   </div>
-                                  <div className="text-[11px] text-emerald-700 dark:text-emerald-400">
+                                  <div className="text-[11px] text-emerald-700 dark:text-emerald-400 leading-tight mt-0.5">
                                     {pax.seatType === 'extraLegroom' ? 'Extra Legroom Seat (+₹1,200)' : 'Standard Cabin Seat (Included)'}
                                   </div>
                                 </div>
                               </div>
-                              <div className="flex items-center gap-2">
+                              <div className="flex items-center gap-3 shrink-0 pl-7 sm:pl-2">
                                 <button
                                   type="button"
                                   onClick={() => dispatch(setSeatMapModalOpen({ isOpen: true, paxIndex: index }))}
-                                  className="text-xs font-bold text-[#0066FF] dark:text-[#3B82F6] hover:underline cursor-pointer"
+                                  className="text-xs font-bold text-[#0066FF] dark:text-[#3B82F6] hover:underline cursor-pointer whitespace-nowrap"
                                 >
                                   Change
                                 </button>
                                 <button
                                   type="button"
                                   onClick={() => dispatch(clearPassengerSeat(index))}
-                                  className="text-xs text-destructive hover:underline cursor-pointer"
+                                  className="text-xs text-destructive hover:underline cursor-pointer whitespace-nowrap"
                                 >
                                   Clear
                                 </button>
                               </div>
                             </div>
                           ) : isAutoAssigned ? (
-                            <div className="flex items-center justify-between p-3 rounded-xl border border-[#0066FF]/30 bg-[#0066FF]/10">
-                              <div className="flex items-center gap-2.5">
-                                <Shuffle className="w-5 h-5 text-[#0066FF] dark:text-[#3B82F6]" />
-                                <div>
-                                  <div className="text-xs font-bold text-[#0066FF] dark:text-[#3B82F6]">
+                            <div className="w-full min-h-[58px] px-3.5 py-2.5 rounded-xl border border-[#0066FF]/30 bg-[#0066FF]/10 flex flex-col sm:flex-row sm:items-center sm:justify-between gap-2">
+                              <div className="flex items-center gap-2.5 min-w-0 flex-1">
+                                <Shuffle className="w-5 h-5 text-[#0066FF] dark:text-[#3B82F6] shrink-0" />
+                                <div className="min-w-0">
+                                  <div className="text-xs font-bold text-[#0066FF] dark:text-[#3B82F6] leading-tight">
                                     Auto-assigned at Check-in
                                   </div>
-                                  <div className="text-[11px] text-muted-foreground">
-                                    Free seat assigned automatically at airport check-in
+                                  <div className="text-[11px] text-muted-foreground leading-tight mt-0.5">
+                                    Free seat at airport check-in
                                   </div>
                                 </div>
                               </div>
-                              <div className="flex items-center gap-2">
+                              <div className="flex items-center gap-3 shrink-0 pl-7 sm:pl-2">
                                 <button
                                   type="button"
                                   onClick={() => dispatch(setSeatMapModalOpen({ isOpen: true, paxIndex: index }))}
-                                  className="text-xs font-bold text-[#0066FF] dark:text-[#3B82F6] hover:underline cursor-pointer"
+                                  className="text-xs font-bold text-[#0066FF] dark:text-[#3B82F6] hover:underline cursor-pointer whitespace-nowrap"
                                 >
                                   Choose Seat
                                 </button>
                                 <button
                                   type="button"
                                   onClick={() => dispatch(clearPassengerSeat(index))}
-                                  className="text-xs text-destructive hover:underline cursor-pointer"
+                                  className="text-xs text-destructive hover:underline cursor-pointer whitespace-nowrap"
                                 >
                                   Clear
                                 </button>
@@ -1705,7 +1688,7 @@ export default function CheckoutPage() {
                       </div>
 
                       {/* Meal Preference Dropdown */}
-                      <div>
+                      <div className="w-full min-w-0">
                         <label className="block text-xs text-muted-foreground mb-1.5" htmlFor={`mealPref_${index}`}>
                           Complimentary In-flight Meal
                         </label>
