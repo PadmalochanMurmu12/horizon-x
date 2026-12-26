@@ -8,6 +8,7 @@ import SignUpPage from './pages/SignUpPage';
 import SignInPage from './pages/SignInPage';
 import ForgotPasswordPage from './pages/ForgotPasswordPage';
 import MyBookingsPage from './pages/MyBookingsPage';
+import ProfilePage from './pages/ProfilePage';
 import AdminLogin from './pages/admin/AdminLogin';
 import AdminDashboard from './pages/admin/AdminDashboard';
 import { USER_ENDPOINTS } from './services/api';
@@ -43,6 +44,9 @@ function getDocumentTitle(pathname, hash = '') {
   }
   if (path === '/bookings') {
     return 'My Bookings | Horizon-X';
+  }
+  if (path === '/profile') {
+    return 'Profile | Horizon-X';
   }
   if (path === '/admin' || path === '/admin/login') {
     return 'Admin Sign In | Horizon-X';
@@ -140,6 +144,7 @@ function App() {
           {/* My Bookings & Web Check-in */}
           <Route path="/bookings" element={<MyBookingsPage />} />
           <Route path="/checkin" element={<MyBookingsPage defaultTab="checkin" />} />
+          <Route path="/profile" element={<ProfilePage />} />
           
           {/* Admin Authentication & Control Panel */}
           <Route 

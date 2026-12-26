@@ -273,8 +273,17 @@ function safeStr(val, fallback = '') {
  * Zero headless browser / Chromium dependency.
  */
 async function generateTicketPdfBuffer(ticket = {}) {
+  const pnr = safeStr(ticket.pnr, 'HX0000').toUpperCase();
+  const passengers = Array.isArray(ticket.passengers) ? ticket.passengers : [];
+  const primaryPax = passengers[0] || {};
+  const sectors = Array.isArray(ticket.sectors) && ticket.sectors.length > 0 ? ticket.sectors : [{}];
+  const primarySector = sectors[0] || {};
+
+  const sectorCardH = sectors.length >= 3 ? 98 : 114;
+  const totalItinH = sectors.length * sectorCardH + Math.max(0, sectors.length - 1) * 10;
+  const requiredHeight = Math.max(841.89, 540 + totalItinH);
   const doc = new PDFDocument({
-    size: 'A4',
+    size: [595.28, requiredHeight],
     margin: 0,
     info: {
       Title: `E-Ticket Receipt - ${safeStr(ticket.pnr, 'HORIZONX')}`,
@@ -288,12 +297,6 @@ async function generateTicketPdfBuffer(ticket = {}) {
   const padX = 32;
   const contentW = pageW - padX * 2;
   let y = 24;
-
-  const pnr = safeStr(ticket.pnr, 'HX0000').toUpperCase();
-  const passengers = Array.isArray(ticket.passengers) ? ticket.passengers : [];
-  const primaryPax = passengers[0] || {};
-  const sectors = Array.isArray(ticket.sectors) && ticket.sectors.length > 0 ? ticket.sectors : [{}];
-  const primarySector = sectors[0] || {};
 
   const originCode = safeStr(primarySector.origin || primarySector.originAirportCode, 'DEL').toUpperCase();
   const destCode = safeStr(primarySector.destination || primarySector.destinationAirportCode, 'BLR').toUpperCase();
@@ -441,8 +444,6 @@ async function generateTicketPdfBuffer(ticket = {}) {
   });
   y += 14;
 
-  const sectorCardH = 114;
-  const totalItinH = sectors.length * sectorCardH + Math.max(0, sectors.length - 1) * 10;
   doc.roundedRect(padX, y, contentW, totalItinH, 7).fillAndStroke(COLORS.white, COLORS.border);
 
   sectors.forEach((sec, sIdx) => {
@@ -464,7 +465,7 @@ async function generateTicketPdfBuffer(ticket = {}) {
     const sDuration = sec.durationMinutes ? `${Math.floor(sec.durationMinutes / 60)}h ${sec.durationMinutes % 60}m` : 'Non-stop';
     const sOriginTerminal = safeStr(sec.originTerminal || sOriginInfo.terminal, 'Terminal 3');
     const sDestTerminal = safeStr(sec.destinationTerminal || sDestInfo.terminal, 'Terminal 2');
-    const sLabel = sec.legLabel || (sectors.length >= 2 ? (sIdx === 0 ? 'Departure' : 'Return') : null);
+    const sLabel = sec.legLabel || (sectors.length === 2 ? (sIdx === 0 ? 'Departure' : 'Return') : (sectors.length >= 3 ? `Leg ${sIdx + 1}` : null));
     const sLogoBuf = getAirlineLogoBuffer(sAirlineCode, sAirline);
 
     let hx = padX + 14;

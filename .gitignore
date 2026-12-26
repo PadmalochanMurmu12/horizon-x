@@ -67,5 +67,7 @@ yarn-error.log*
 pnpm-debug.log*
 .eslintcache
 
-# Repo snapshots (may reference env templates/docs)
+# Repo snapshots & internal QA/security checklists
 repomix-output.xml
+QA_CHECKLIST.md
+security-check.md

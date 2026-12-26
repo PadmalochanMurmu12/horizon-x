@@ -31,6 +31,7 @@ import {
   resetBooking
 } from '../store/bookingSlice';
 import ThemeToggle from '../components/ThemeToggle';
+import UserProfileMenuButton from '../components/UserProfileMenuButton';
 import AirlineLogo from '../components/AirlineLogo';
 import ConfirmedBookingModal from '../components/ConfirmedBookingModal';
 import DeclinedPaymentModal from '../components/DeclinedPaymentModal';
@@ -250,7 +251,7 @@ export default function CheckoutPage() {
     }
   });
   const [isWalletRedeemed, setIsWalletRedeemed] = useState(false);
-  // Persists through window.location.href redirect so button stays on "Connecting to Stripe..."
+  // Persists through redirect so button stays on "Connecting to Stripe..."
   const [isConnectingStripe, setIsConnectingStripe] = useState(false);
 
   // Fetch Global Wallet Balance if user is authenticated
@@ -387,14 +388,15 @@ export default function CheckoutPage() {
     const pnrParam = searchParams.get('pnr');
     const sessionIdParam = searchParams.get('session_id');
 
-    // Check if user was navigated back from Stripe via browser back button (hx_stripe_pending marker)
     const hadStripePending = sessionStorage.getItem('hx_stripe_pending') === 'true';
-    if (hadStripePending) {
-      sessionStorage.removeItem('hx_stripe_pending');
-    }
+    const hadCancelledNotice = sessionStorage.getItem('hx_stripe_cancelled_notice') === 'true';
+    const savedHistLenRaw = sessionStorage.getItem('hx_stripe_hist_len');
+    const savedHistLen = savedHistLenRaw ? Number(savedHistLenRaw) : null;
 
     if (isSuccess) {
-      // Clean success query parameter so reload does not re-trigger
+      sessionStorage.removeItem('hx_stripe_pending');
+      sessionStorage.removeItem('hx_stripe_hist_len');
+      sessionStorage.removeItem('hx_stripe_cancelled_notice');
       if (searchParams.has('success')) {
         const cleanParams = new URLSearchParams(searchParams);
         cleanParams.delete('success');
@@ -413,10 +415,29 @@ export default function CheckoutPage() {
     const isDeclined = searchParams.get('declined') === 'true';
     const isCancelled = searchParams.get('cancelled') === 'true';
 
-    // Trigger Declined Payment Modal if returned from Stripe SDK back button (?cancelled=true)
-    // OR if returned via browser back button from Stripe (hadStripePending === true)
-    if (isDeclined || isCancelled || hadStripePending) {
-      // Clean query parameter from address bar immediately to prevent re-triggering loops
+    // When returning via Stripe's Cancel/Back button (?cancelled=true), Stripe sits behind this entry in history.
+    // Jump back to the original Checkout history entry (history.go(-delta)) so Back from Checkout goes straight to Itinerary.
+    if (isCancelled && savedHistLen) {
+      const delta = window.history.length - savedHistLen;
+      sessionStorage.removeItem('hx_stripe_hist_len');
+      sessionStorage.removeItem('hx_stripe_pending');
+      if (delta >= 1 && delta <= 4) {
+        sessionStorage.setItem('hx_stripe_cancelled_notice', 'true');
+        window.history.go(-delta);
+        return;
+      }
+    }
+
+    if (hadStripePending) {
+      sessionStorage.removeItem('hx_stripe_pending');
+      sessionStorage.removeItem('hx_stripe_hist_len');
+    }
+    if (hadCancelledNotice) {
+      sessionStorage.removeItem('hx_stripe_cancelled_notice');
+    }
+
+    if (isDeclined || isCancelled || hadStripePending || hadCancelledNotice) {
+      setIsConnectingStripe(false);
       if (isDeclined || isCancelled) {
         const cleanParams = new URLSearchParams(searchParams);
         cleanParams.delete('cancelled');
@@ -424,7 +445,7 @@ export default function CheckoutPage() {
         setSearchParams(cleanParams, { replace: true });
       }
 
-      const errorMsg = (isCancelled || hadStripePending)
+      const errorMsg = (isCancelled || hadStripePending || hadCancelledNotice)
         ? 'Payment was cancelled or interrupted. Your payment method was not charged.'
         : 'Payment declined. Your card or payment method was not charged.';
 
@@ -434,11 +455,16 @@ export default function CheckoutPage() {
     }
   }, [searchParams, setSearchParams, dispatch]);
 
-  // Handle browser back-forward cache (BFCache) return from Stripe
+  // Handle browser back-forward cache (BFCache) restore on Checkout (from Stripe Back or history.go(-delta))
   useEffect(() => {
     const handleBfCacheRestore = () => {
-      if (sessionStorage.getItem('hx_stripe_pending') === 'true') {
+      const pending = sessionStorage.getItem('hx_stripe_pending') === 'true';
+      const cancelledNotice = sessionStorage.getItem('hx_stripe_cancelled_notice') === 'true';
+      if (pending || cancelledNotice) {
         sessionStorage.removeItem('hx_stripe_pending');
+        sessionStorage.removeItem('hx_stripe_hist_len');
+        sessionStorage.removeItem('hx_stripe_cancelled_notice');
+        setIsConnectingStripe(false);
         dispatch(setPaymentDeclined({
           errorMessage: 'Payment was cancelled or interrupted. Your payment method was not charged.'
         }));
@@ -769,6 +795,7 @@ export default function CheckoutPage() {
         ? selectedFlight.segments.map(seg => ({
           flightId: seg.flightId,
           flightNumber: seg.flightNumber,
+          aircraft: seg.aircraft || seg.aircraftType || null,
           origin: seg.origin,
           destination: seg.destination,
           originTerminal: seg.originTerminal,
@@ -787,8 +814,8 @@ export default function CheckoutPage() {
           }
         ];
 
-      // Client-side guard: ensure Round-Trip bookings always carry both Departure & Return flights
-      if (tripType === 'ROUND_TRIP' && (legs.length < 2 || legs.length > 4)) {
+      // Client-side guard: ensure Round-Trip bookings always carry both Departure & Return flights (supports up to 2-stop per leg)
+      if (tripType === 'ROUND_TRIP' && (legs.length < 2 || legs.length > 6)) {
         const validationMsg = 'Please select both departure and return flights for a Round-Trip booking.';
         setIsConnectingStripe(false);
         dispatch(setCheckoutError(validationMsg));
@@ -871,9 +898,10 @@ export default function CheckoutPage() {
         return;
       }
 
-      // Case 2: Open Stripe's checkout interface for net balance (keep isConnectingStripe true during redirect)
+      // Case 2: Open Stripe's checkout interface, recording history depth so Stripe Back returns cleanly to original Checkout entry
       if (data.data?.checkoutUrl) {
         sessionStorage.setItem('hx_stripe_pending', 'true');
+        sessionStorage.setItem('hx_stripe_hist_len', String(window.history.length));
         window.location.href = data.data.checkoutUrl;
       } else {
         throw new Error('Checkout session generated without a valid redirect URL.');
@@ -989,13 +1017,8 @@ export default function CheckoutPage() {
                   <Plane className="w-4 h-4 text-[#0066FF] dark:text-[#3B82F6]" />
                   <span className="hidden sm:inline">My Bookings</span>
                 </Link>
-                <div className="flex items-center gap-2 pl-2 border-l border-border">
-                  <div className="w-8 h-8 rounded-full bg-[#0066FF]/10 dark:bg-[#3B82F6]/20 text-[#0066FF] dark:text-[#3B82F6] flex items-center justify-center text-xs font-bold border border-[#0066FF]/20">
-                    {user.firstName ? user.firstName.charAt(0).toUpperCase() : 'U'}
-                  </div>
-                  <span className="text-xs font-semibold text-foreground hidden sm:inline max-w-[100px] truncate">
-                    {user.firstName || 'Traveler'}
-                  </span>
+                <div className="flex items-center gap-1 pl-2 border-l border-border">
+                  <UserProfileMenuButton user={user} onUserUpdated={setUser} />
                   <button
                     onClick={() => setIsLogoutModalOpen(true)}
                     title="Sign Out"
@@ -1244,6 +1267,69 @@ export default function CheckoutPage() {
                                 </div>
                               </div>
                             </div>
+
+                            {Array.isArray(flight.segments) && flight.segments.length > 1 && (
+                              <div className="mt-4 pt-3 border-t border-dashed border-border space-y-3">
+                                {flight.segments.map((seg, segIdx) => {
+                                  const segAirlineCode = seg.airline?.code || legAirlineCode;
+                                  const segAirlineName = seg.airline?.name || legAirlineName;
+                                  const layoverInfo = flight.layovers?.[segIdx];
+                                  return (
+                                    <div key={segIdx}>
+                                      <div className="rounded-xl border border-border bg-secondary/25 p-3.5">
+                                        <div className="flex flex-wrap items-center justify-between gap-2 pb-2.5 mb-2.5 border-b border-border/70">
+                                          <div className="flex items-center gap-2.5">
+                                            <div className="w-9 h-9 rounded-lg bg-card border border-border flex items-center justify-center overflow-hidden p-1 shadow-xs shrink-0">
+                                              <AirlineLogo code={segAirlineCode} name={segAirlineName} size={32} />
+                                            </div>
+                                            <div>
+                                              <div className="flex items-center gap-2 flex-wrap">
+                                                <span className="px-2 py-0.5 rounded bg-[#0066FF]/10 text-[#0066FF] dark:text-[#60A5FA] text-[10px] font-bold uppercase">
+                                                  {label} &bull; Leg {segIdx + 1}
+                                                </span>
+                                                <span className="text-xs font-bold text-foreground">{segAirlineName}</span>
+                                                <Badge variant="secondary" className="text-[10px] font-mono font-bold bg-secondary text-foreground">
+                                                  {seg.flightNumber}
+                                                </Badge>
+                                              </div>
+                                              <p className="text-[11px] text-muted-foreground mt-0.5">
+                                                {seg.aircraft || 'Airbus A320'} &bull; Cabin: {cabinClass}
+                                              </p>
+                                            </div>
+                                          </div>
+                                          <span className="text-[11px] font-medium text-muted-foreground">
+                                            {formatDate(seg.departureTime)}
+                                          </span>
+                                        </div>
+
+                                        <div className="grid grid-cols-1 sm:grid-cols-3 items-center gap-3">
+                                          <div>
+                                            <div className="text-lg font-black text-foreground">{formatTime(seg.departureTime)}</div>
+                                            <div className="text-xs font-bold text-foreground">{seg.origin}</div>
+                                            <div className="text-[11px] text-muted-foreground">{seg.originTerminal || 'Terminal 3'}</div>
+                                          </div>
+                                          <div className="flex flex-col items-center text-center">
+                                            <span className="text-[11px] text-muted-foreground font-medium">{formatDuration(seg.durationMinutes || 120)}</span>
+                                            <div className="w-full max-w-[110px] h-[2px] bg-border my-1" />
+                                            <span className="text-[10px] font-bold text-emerald-600 dark:text-emerald-400">Non-Stop Leg</span>
+                                          </div>
+                                          <div className="text-left sm:text-right">
+                                            <div className="text-lg font-black text-foreground">{formatTime(seg.arrivalTime)}</div>
+                                            <div className="text-xs font-bold text-foreground">{seg.destination}</div>
+                                            <div className="text-[11px] text-muted-foreground">{seg.destinationTerminal || 'Terminal 2'}</div>
+                                          </div>
+                                        </div>
+                                      </div>
+                                      {segIdx < flight.segments.length - 1 && (
+                                        <div className="mt-2 px-3 py-1.5 rounded-lg bg-amber-50 dark:bg-amber-950/40 border border-amber-200 dark:border-amber-800 text-amber-800 dark:text-amber-200 text-[11px] font-semibold text-center">
+                                          Layover at {layoverInfo?.airport || seg.destination} &bull; {formatDuration(layoverInfo?.duration || 80)} transit
+                                        </div>
+                                      )}
+                                    </div>
+                                  );
+                                })}
+                              </div>
+                            )}
                           </div>
                         );
                       })}
@@ -1251,6 +1337,122 @@ export default function CheckoutPage() {
                   </div>
                 );
               })()
+            ) : selectedFlight?.segments && selectedFlight.segments.length > 1 ? (
+              <div className="space-y-3">
+                {/* Layover Summary Header */}
+                <div className="bg-card border border-border rounded-xl px-5 py-3.5 shadow-xs flex flex-wrap items-center justify-between gap-2">
+                  <div>
+                    <div className="flex items-center gap-2 flex-wrap">
+                      <h2 className="text-sm font-bold text-foreground">
+                        {originCode} → {destCode}
+                      </h2>
+                      <Badge variant="secondary" className="text-[11px] font-bold bg-amber-500/10 text-amber-700 dark:text-amber-300">
+                        {selectedFlight.layoverText || `${selectedFlight.segments.length - 1} Stop${selectedFlight.segments.length > 2 ? 's' : ''}`}
+                      </Badge>
+                    </div>
+                    <p className="text-[11px] text-muted-foreground mt-0.5">
+                      {selectedFlight.segments.length} Flight Legs &bull; Total Duration: {durationFormatted} &bull; Base Fare: {formatInr(pricing.baseFare)} + Fee: {formatInr(pricing.platformFee)}
+                    </p>
+                  </div>
+                  <span className="inline-flex items-center gap-1.5 px-3 py-1 rounded-full text-xs font-semibold bg-emerald-500/10 text-emerald-600 dark:text-emerald-400">
+                    <span className="w-2 h-2 rounded-full bg-emerald-500"></span>
+                    Confirmed Fare
+                  </span>
+                </div>
+
+                {/* Clear Individual Flight Card for Each Leg (Leg 1, Leg 2, Leg 3) */}
+                {selectedFlight.segments.map((seg, segIdx) => {
+                  const segAirlineCode = seg.airline?.code || airlineCode;
+                  const segAirlineName = seg.airline?.name || airlineName;
+                  const layoverInfo = selectedFlight.layovers?.[segIdx];
+                  return (
+                    <React.Fragment key={segIdx}>
+                      <div className="bg-card border border-border rounded-xl p-6 shadow-xs">
+                        <div className="flex flex-col sm:flex-row sm:items-center justify-between pb-4 border-b border-border gap-3">
+                          <div className="flex items-center gap-3">
+                            <div className="w-12 h-12 rounded-xl bg-secondary border border-border flex items-center justify-center overflow-hidden p-1 shadow-xs">
+                              <AirlineLogo code={segAirlineCode} name={segAirlineName} size={44} />
+                            </div>
+                            <div>
+                              <div className="flex items-center gap-2 flex-wrap">
+                                <span className="px-2 py-0.5 rounded bg-[#0066FF]/10 dark:bg-[#3B82F6]/15 text-[#0066FF] dark:text-[#60A5FA] text-[10px] font-bold uppercase tracking-wider">
+                                  Leg {segIdx + 1}
+                                </span>
+                                <h3 className="text-base font-bold text-foreground">
+                                  {segAirlineName}
+                                </h3>
+                                <Badge variant="secondary" className="text-[11px] font-mono font-bold bg-[#0066FF]/10 text-[#0066FF] dark:bg-[#3B82F6]/15 dark:text-[#3B82F6]">
+                                  {seg.flightNumber}
+                                </Badge>
+                              </div>
+                              <p className="text-xs text-muted-foreground mt-0.5">
+                                {seg.aircraft || 'Airbus A320'} &bull; One Way &bull; Cabin: {cabinClass}
+                              </p>
+                            </div>
+                          </div>
+
+                          <div className="text-left sm:text-right">
+                            <span className="inline-flex items-center gap-1.5 px-3 py-1 rounded-full text-xs font-semibold bg-emerald-500/10 text-emerald-600 dark:text-emerald-400">
+                              <span className="w-2 h-2 rounded-full bg-emerald-500"></span>
+                              Confirmed Fare
+                            </span>
+                            <div className="text-xs text-muted-foreground mt-1">
+                              {formatDate(seg.departureTime)}
+                            </div>
+                          </div>
+                        </div>
+
+                        <div className="pt-5 grid grid-cols-1 sm:grid-cols-3 items-center gap-4">
+                          <div>
+                            <div className="text-2xl font-black text-foreground tracking-tight">
+                              {formatTime(seg.departureTime)}
+                            </div>
+                            <div className="text-sm font-bold text-foreground">
+                              {seg.origin}
+                            </div>
+                            <div className="text-xs text-muted-foreground">
+                              {seg.originTerminal || 'Terminal 3'}
+                            </div>
+                          </div>
+
+                          <div className="flex flex-col items-center justify-center text-center px-4 min-w-[140px]">
+                            <span className="text-xs text-muted-foreground font-medium mb-1">
+                              {formatDuration(seg.durationMinutes || 120)}
+                            </span>
+                            <div className="w-full flex items-center justify-center relative my-1 h-6 max-w-[140px]">
+                              <div className="h-[2px] w-full bg-border"></div>
+                              <div className="absolute px-2 bg-card text-[#0066FF] dark:text-[#3B82F6] flex items-center justify-center">
+                                <Plane className="w-4 h-4 rotate-45" />
+                              </div>
+                            </div>
+                            <span className="text-xs text-emerald-600 dark:text-emerald-400 font-bold mt-1">
+                              Non-Stop
+                            </span>
+                          </div>
+
+                          <div className="text-left sm:text-right">
+                            <div className="text-2xl font-black text-foreground tracking-tight">
+                              {formatTime(seg.arrivalTime)}
+                            </div>
+                            <div className="text-sm font-bold text-foreground">
+                              {seg.destination}
+                            </div>
+                            <div className="text-xs text-muted-foreground">
+                              {seg.destinationTerminal || 'Terminal 2'}
+                            </div>
+                          </div>
+                        </div>
+                      </div>
+
+                      {segIdx < selectedFlight.segments.length - 1 && (
+                        <div className="px-4 py-2 rounded-xl bg-amber-50 dark:bg-amber-950/40 border border-amber-200 dark:border-amber-800 text-amber-800 dark:text-amber-200 text-xs font-semibold text-center">
+                          Layover at {layoverInfo?.airport || seg.destination} &bull; {formatDuration(layoverInfo?.duration || 80)} transit before Leg {segIdx + 2}
+                        </div>
+                      )}
+                    </React.Fragment>
+                  );
+                })}
+              </div>
             ) : (
               <div className="bg-card border border-border rounded-xl p-6 shadow-xs">
                 <div className="flex flex-col sm:flex-row sm:items-center justify-between pb-4 border-b border-border gap-3">

@@ -236,7 +236,7 @@ describe('✈️ HORIZON-X FULL REST API TEST SUITE', () => {
       const res = await request(app)
         .put('/api/users/profile')
         .set('Authorization', passengerToken)
-        .send({ firstName: 'Anil Kumar', nationality: 'Indian' });
+        .send({ firstName: 'Anil', nationality: 'Indian' });
       expect(res.statusCode).toBe(200);
       expect(res.body.message).toContain('updated successfully');
     });

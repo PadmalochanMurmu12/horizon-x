@@ -34,6 +34,12 @@ async function createStripeSession({ booking, passengers, legs, clientBaseUrl, p
     if (redeemed > 0 || hasAdjustments) {
       // Single authoritative line item matching Checkout Review & Fare Summary down to the paisa
       const paxNames = passengers.map(p => [p.firstName, p.lastName].filter(Boolean).join(' ')).join(', ');
+      const segmentSummary = (legs || [])
+        .map(l => `${l.airlineName || l.airlineCode || 'Carrier'} (${l.flightNumber}) ${l.originAirportCode}->${l.destinationAirportCode}`)
+        .join(' | ');
+      const feePart = platformFee && Number(platformFee) > 0
+        ? ` | Conv. Fee: ₹${Number(platformFee).toLocaleString('en-IN')}`
+        : '';
       line_items = [
         {
           price_data: {
@@ -41,8 +47,8 @@ async function createStripeSession({ booking, passengers, legs, clientBaseUrl, p
             product_data: {
               name: `Horizon-X Flight Booking (${booking.pnr})`,
               description: redeemed > 0
-                ? `Total ₹${Number(booking.totalAmount).toLocaleString('en-IN')} with ₹${redeemed.toLocaleString('en-IN')} redeemed from Horizon-X Wallet. Net payable: ₹${netPayable.toLocaleString('en-IN')} | Pax: ${paxNames}`
-                : `${booking.tripType} • ${booking.cabinClass} | Pax: ${paxNames}`,
+                ? `${segmentSummary}${feePart} | Total ₹${Number(booking.totalAmount).toLocaleString('en-IN')} - Wallet ₹${redeemed.toLocaleString('en-IN')} = Net ₹${netPayable.toLocaleString('en-IN')} | Pax: ${paxNames}`
+                : `${booking.tripType} • ${booking.cabinClass} | ${segmentSummary}${feePart} | Pax: ${paxNames}`,
               metadata: {
                 bookingId: booking.id,
                 pnr: booking.pnr,
@@ -56,17 +62,18 @@ async function createStripeSession({ booking, passengers, legs, clientBaseUrl, p
         }
       ];
     } else {
-      // Build line items for each flight leg in the journey
+      // Build line items for each flight leg in the journey (direct, 1-stop, or 2-stop)
       line_items = legs.map((leg, index) => {
         // In INR, Stripe expects integer subunits (paise): 1 INR = 100 paise
         const unitAmountInPaise = Math.round(Number(leg.perPassengerFareWithTax) * 100);
+        const aircraftInfo = leg.aircraftType || leg.aircraft ? ` • ${leg.aircraftType || leg.aircraft}` : '';
 
         return {
           price_data: {
             currency: (booking.currency || 'INR').toLowerCase(),
             product_data: {
               name: `Sector ${index + 1}: ${leg.airlineName || 'Aviation Fleet'} (${leg.flightNumber})`,
-              description: `${leg.originAirportCode} ➔ ${leg.destinationAirportCode} | Cabin: ${booking.cabinClass} | Passenger(s): ${passengers.map(p => `${p.firstName} ${p.lastName}`).join(', ')}`,
+              description: `${leg.originAirportCode} ➔ ${leg.destinationAirportCode}${aircraftInfo} | Cabin: ${booking.cabinClass} | Passenger(s): ${passengers.map(p => `${p.firstName} ${p.lastName}`).join(', ')}`,
               metadata: {
                 flightId: leg.flightId,
                 flightNumber: leg.flightNumber

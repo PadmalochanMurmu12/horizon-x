@@ -104,6 +104,8 @@ export const USER_ENDPOINTS = {
   AUTH_FORGOT_PASSWORD: `${API_BASE_URL}/auth/forgot-password`,
   AUTH_RESET_PASSWORD: `${API_BASE_URL}/auth/reset-password`,
   USER_PROFILE: `${API_BASE_URL}/users/profile`,
+  USER_PROFILE_AVATAR: `${API_BASE_URL}/users/profile/avatar`,
+  USER_AVATAR_URL: (userId, version) => `${API_BASE_URL}/users/${encodeURIComponent(userId)}/avatar${version ? `?v=${encodeURIComponent(version)}` : ''}`,
   USER_WALLET: `${API_BASE_URL}/users/wallet`,
   USER_DELETE: `${API_BASE_URL}/users`
 };

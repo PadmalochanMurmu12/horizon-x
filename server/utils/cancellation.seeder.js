@@ -68,6 +68,44 @@ async function seedCancellationDefaults() {
         await sequelize.query('ALTER TABLE Bookings ADD COLUMN walletRedeemed DECIMAL(10, 2) DEFAULT 0.00;');
         console.log('✅ Added walletRedeemed column to Bookings table.');
       }
+      const userTableInfo = await sequelize.getQueryInterface().describeTable('Users');
+      if (!userTableInfo.avatarMime) {
+        await sequelize.query('ALTER TABLE Users ADD COLUMN avatarMime VARCHAR(64);');
+        console.log('✅ Added avatarMime column to Users table.');
+      }
+      // SQLite cannot DROP NOT NULL via ALTER TABLE; safely rebuild Users table if password is still NOT NULL
+      if (userTableInfo.password && userTableInfo.password.allowNull === false) {
+        await sequelize.query('PRAGMA foreign_keys = OFF;');
+        try {
+          await sequelize.query(`
+            CREATE TABLE IF NOT EXISTS Users_new (
+              id CHAR(36) PRIMARY KEY,
+              firstName VARCHAR(255) NOT NULL,
+              lastName VARCHAR(255) NOT NULL,
+              email VARCHAR(255) NOT NULL UNIQUE,
+              phone VARCHAR(255) NOT NULL UNIQUE,
+              password VARCHAR(255),
+              gender VARCHAR(255) NOT NULL,
+              dob DATE NOT NULL,
+              nationality VARCHAR(255) NOT NULL,
+              avatar BLOB,
+              avatarMime VARCHAR(64),
+              walletBalance DECIMAL(10, 2) NOT NULL DEFAULT 0,
+              createdAt DATETIME NOT NULL,
+              updatedAt DATETIME NOT NULL
+            );
+          `);
+          await sequelize.query(`
+            INSERT INTO Users_new (id, firstName, lastName, email, phone, password, gender, dob, nationality, avatar, avatarMime, walletBalance, createdAt, updatedAt)
+            SELECT id, firstName, lastName, email, phone, password, gender, dob, nationality, avatar, avatarMime, walletBalance, createdAt, updatedAt FROM Users;
+          `);
+          await sequelize.query('DROP TABLE Users;');
+          await sequelize.query('ALTER TABLE Users_new RENAME TO Users;');
+          console.log('✅ Migrated Users table: password is now nullable and avatar is binary BLOB.');
+        } finally {
+          await sequelize.query('PRAGMA foreign_keys = ON;');
+        }
+      }
     } catch (_) {
       // Handled gracefully if already present or in memory tests
     }
