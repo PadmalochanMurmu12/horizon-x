@@ -19,21 +19,29 @@ out/
 # LOCAL CONFIGS & ENVIRONMENT SECRETS (Never commit!)
 # ==========================================================================
 .env
-.env.local
-.env.development.local
-.env.test.local
-.env.production.local
-.env.*.local
+.env.*
+!.env.example
 
 # ==========================================================================
 # DATABASE SECRETS & SQLITE TRANSACTION LOGS
 # ==========================================================================
 *.sqlite
+*.sqlite3
 *.sqlite-journal
 *.sqlite-shm
 *.sqlite-wal
 *.db
 *.db-journal
+*.db-shm
+*.db-wal
+
+# ==========================================================================
+# KEYS & CERTIFICATES (Never commit!)
+# ==========================================================================
+*.pem
+*.key
+*.p12
+*.pfx
 
 # ==========================================================================
 # IDE / EDITOR PLUGINS & CACHES

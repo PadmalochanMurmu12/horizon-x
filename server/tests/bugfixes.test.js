@@ -835,13 +835,16 @@ describe('✅ Horizon-X QA Verification & Regression Test Suite', () => {
       // PDF generators use authoritative per-leg boarding pass terminal rather than hardcoded origin fallback
       expect(clientPdfFile).toContain('>${legTerminal}<');
       expect(clientPdfFile).toContain('>${legDestTerminal}<');
-      expect(serverPdfFile).toContain('>${terminal}<');
+      expect(serverPdfFile).toContain('source.terminal || source.originTerminal || originInfo.terminal');
+      expect(serverPdfFile).toContain('source.destinationTerminal || destInfo.terminal');
+      expect(serverPdfFile).not.toContain('playwright');
+      expect(serverPdfFile).toContain("require('pdfkit')");
 
       // E-Ticket PDFs read per-sector terminals (sec.originTerminal/sec.destinationTerminal) instead of ignoring carrier terminals
       expect(clientPdfFile).toContain('${sec.originTerminal || resolveTerminalByAirportAndCarrier(sOriginCode, sAirlineCode)}');
       expect(clientPdfFile).toContain('${sec.destinationTerminal || resolveTerminalByAirportAndCarrier(sDestCode, sAirlineCode)}');
-      expect(serverPdfFile).toContain('${sec.originTerminal || sOriginInfo.terminal');
-      expect(serverPdfFile).toContain('${sec.destinationTerminal || sDestInfo.terminal');
+      expect(serverPdfFile).toContain('sec.originTerminal || sOriginInfo.terminal');
+      expect(serverPdfFile).toContain('sec.destinationTerminal || sDestInfo.terminal');
 
       // Terminal pill is NOT rendered inside Boarding Gate card
       const gateSectionUi = myBookingsFile.split('Boarding Gate</span>')[1]?.split('</div>')[0] || '';
@@ -949,6 +952,31 @@ describe('✅ Horizon-X QA Verification & Regression Test Suite', () => {
       const pnrs = res.body.data.map((b) => b.pnr);
       expect(pnrs).toContain(booking1.pnr);
       expect(pnrs).toContain(booking2.pnr);
+    });
+
+    it('renders all countries with flags in NationalitySelect and responsive Seat Allocation pills in CheckoutPage', () => {
+      const checkoutFile = fs.readFileSync(path.join(__dirname, '../../client/src/pages/CheckoutPage.jsx'), 'utf8');
+      const nationalityFile = fs.readFileSync(path.join(__dirname, '../../client/src/components/NationalitySelect.jsx'), 'utf8');
+      const countryCodesFile = fs.readFileSync(path.join(__dirname, '../../client/src/data/countryCodes.js'), 'utf8');
+
+      // All global countries reused from COUNTRY_CODES (200+ entries) with flag-icons
+      const countryCount = (countryCodesFile.match(/iso:/g) || []).length;
+      expect(countryCount).toBeGreaterThanOrEqual(200);
+      expect(nationalityFile).toContain("import { COUNTRY_CODES } from '../data/countryCodes'");
+      expect(nationalityFile).toContain("import 'flag-icons/css/flag-icons.min.css'");
+      expect(nationalityFile).toContain('fi fi-${selectedCountry.iso}');
+      expect(nationalityFile).toContain('fi fi-${country.iso}');
+
+      // CheckoutPage uses NationalitySelect instead of hardcoded 10-item NATIONALITIES array
+      expect(checkoutFile).toContain('<NationalitySelect');
+      expect(checkoutFile).not.toContain('const NATIONALITIES =');
+
+      // Both manual-seat and auto-assign Seat Allocation pills stack full-width above meal dropdown with non-wrapping actions
+      expect(checkoutFile).toContain('grid grid-cols-1 gap-4');
+      expect(checkoutFile).toContain('w-full min-w-0');
+      expect(checkoutFile).toContain('w-full min-h-[58px] px-3.5 py-2.5 rounded-xl border border-emerald-500/30 bg-emerald-500/10 flex flex-col sm:flex-row sm:items-center sm:justify-between gap-2');
+      expect(checkoutFile).toContain('w-full min-h-[58px] px-3.5 py-2.5 rounded-xl border border-[#0066FF]/30 bg-[#0066FF]/10 flex flex-col sm:flex-row sm:items-center sm:justify-between gap-2');
+      expect(checkoutFile).toContain('hover:underline cursor-pointer whitespace-nowrap');
     });
   });
 });

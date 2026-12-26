@@ -240,7 +240,7 @@ async function getETicket(req, res) {
         console.error('Vector PDF generation error on server:', pdfErr);
         return res.status(500).json({
           success: false,
-          error: 'PDF generation failed on server: ' + pdfErr.message
+          error: 'Unable to generate e-ticket PDF at this time.'
         });
       }
     }
@@ -344,7 +344,7 @@ async function getBoardingPass(req, res) {
         console.error('Vector Boarding Pass PDF generation error on server:', pdfErr);
         return res.status(500).json({
           success: false,
-          error: 'Boarding pass PDF generation failed on server: ' + pdfErr.message
+          error: 'Unable to generate boarding pass PDF at this time.'
         });
       }
     }

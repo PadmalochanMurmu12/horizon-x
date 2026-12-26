@@ -675,17 +675,23 @@ async function handleStripeWebhook(req, res) {
   const webhookSecret = process.env.STRIPE_WEBHOOK_SECRET;
   let event;
 
-  // 1. Signature Verification (if secret & signature present)
+  // 1. Signature Verification (mandatory whenever Stripe + webhook secret are configured, or in production)
   const sigHeader = req.headers['stripe-signature'];
-  if (stripe && webhookSecret && sigHeader) {
+  if (stripe && webhookSecret) {
+    if (!sigHeader) {
+      return res.status(400).json({ error: 'Missing stripe-signature header.' });
+    }
     try {
       event = stripe.webhooks.constructEvent(req.body, sigHeader, webhookSecret);
     } catch (err) {
       console.error('⚠️ Stripe Webhook Signature Verification Failed:', err.message);
-      return res.status(400).json({ error: `Webhook Error: ${err.message}` });
+      return res.status(400).json({ error: 'Invalid Stripe webhook signature.' });
     }
+  } else if (process.env.NODE_ENV === 'production') {
+    console.error('⚠️ Stripe webhook called in production without STRIPE_SECRET_KEY / STRIPE_WEBHOOK_SECRET.');
+    return res.status(503).json({ error: 'Stripe webhook verification is not configured.' });
   } else {
-    // Sandbox / Test / Mock fallback
+    // Sandbox / Test / Mock fallback (non-production only)
     try {
       if (Buffer.isBuffer(req.body)) {
         event = JSON.parse(req.body.toString('utf8'));
